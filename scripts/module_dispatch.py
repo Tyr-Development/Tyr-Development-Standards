@@ -8,7 +8,7 @@ import subprocess
 
 from tyr_repository_identity import (
     HUMAN_LOGIN as OWNER, HUMAN_ID as OWNER_ID, namespace, owner_matches,
-    validate_environment, human, authorized_comment, authorized_dispatch_actor,
+    validate_environment, human, authorized_comment, corroborated_comment, authorized_dispatch_actor,
 )
 SHA = r"[0-9a-f]{40}"
 NUMBER = r"[1-9][0-9]*"
@@ -34,11 +34,17 @@ def console(repo, issue):
     namespace(repo)
     require(re.fullmatch(NUMBER, str(issue)), "Invalid console issue")
 
-def live_comment(api, repo, issue, comment_id, now, expected=None):
+def live_comment(api, repo, issue, comment_id, now, expected=None, *, event_created_at=None):
     console(repo, issue)
     require(re.fullmatch(NUMBER, str(comment_id)), "Invalid comment ID")
     c = api(f"repos/{repo}/issues/comments/{comment_id}")
-    require(c["id"] == int(comment_id) and c["issue_url"] == f"https://api.github.com/repos/{repo}/issues/{issue}" and authorized_comment(repo, c) and c["created_at"] == c["updated_at"], "Comment identity/provenance changed")
+    # Report only fixed field names, never raw payloads, credentials or bodies.
+    require(c.get("id") == int(comment_id), "Comment provenance: ID mismatch")
+    require(c.get("issue_url") == f"https://api.github.com/repos/{repo}/issues/{issue}", "Comment provenance: console URL mismatch")
+    require(human(c.get("user", {})), "Comment provenance: human identity mismatch")
+    require(corroborated_comment(repo, c), "Comment provenance: REST association mismatch")
+    require(isinstance(c.get("created_at"), str) and c["created_at"] == c.get("updated_at"), "Comment provenance: edited or missing timestamp")
+    require(event_created_at is None or c["created_at"] == event_created_at, "Comment provenance: event timestamp mismatch")
     require(expected is None or c["body"] == expected, "Comment body changed")
     timestamp = dt.datetime.fromisoformat(c["created_at"].replace("Z", "+00:00"))
     require(dt.timedelta(0) <= now-timestamp <= dt.timedelta(minutes=30), "Request expired; obtain fresh approval")
@@ -90,7 +96,9 @@ def execute(event, e, api, write, now):
     validate_environment(repo, e)
     req = validate_event(event, repo, issue)
     cid = event["comment"]["id"]
-    require(live_comment(api, repo, issue, cid, now, event["comment"]["body"]) == req, "Live request mismatch")
+    event_comment = event["comment"]
+    require(isinstance(event_comment.get("created_at"), str) and event_comment["created_at"] == event_comment.get("updated_at"), "Untrusted event comment timestamp")
+    require(live_comment(api, repo, issue, cid, now, event_comment["body"], event_created_at=event_comment["created_at"]) == req, "Live request mismatch")
     require(e.get("RELEASE_ENABLED") == "true", "Release enablement not configured")
     inputs = dict(e, SOURCE_SHA=req["source_sha"], VERSION=req["version"], CI_RUN_ID=req["ci_run_id"])
     require(e["GITHUB_SHA"] == req["source_sha"], "Bridge source does not match requested main")
