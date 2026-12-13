@@ -15,8 +15,8 @@ class ProvisionTests(unittest.TestCase):
         bridge=files[".github/workflows/module-dispatch.yml"]
         self.assertIn("mod_id: tyr_example",ci)
         self.assertEqual(PINS["CI_PIN"], "36e5713e7b2de10575a1bc8d4064c3e01ddba1be")
-        self.assertEqual(PINS["RELEASE_PIN"], PINS["CI_PIN"])
-        self.assertEqual(PINS["DISPATCH_PIN"], PINS["CI_PIN"])
+        self.assertEqual(PINS["RELEASE_PIN"], "4f703dae5f256dcbe6b8482744ef37dceed1c79f")
+        self.assertEqual(PINS["DISPATCH_PIN"], PINS["RELEASE_PIN"])
         self.assertIn("actions: read", ci)
         self.assertNotIn("compile_output_cache: true", ci)
         self.assertIn(PINS["CI_PIN"],ci)
@@ -58,6 +58,8 @@ class ProvisionTests(unittest.TestCase):
             render("tyr_x","9.2.1","8",pins=dict(PINS,CI_PIN="main"))
         with self.assertRaises(ValueError):
             render("tyr_x","9.2.1","8",pins=dict(PINS,RELEASE_PIN="0b5f0c30f6b09bb52c3bb7646b3d55e09d67b182"))
+        with self.assertRaises(ValueError):
+            render("tyr_x","9.2.1","8",pins=dict(PINS,DISPATCH_PIN="0b5f0c30f6b09bb52c3bb7646b3d55e09d67b182"))
         with self.assertRaises(ValueError):
             render("tyr_x","9.2.1","8",False,"prefab","'bad")
         with self.assertRaises(ValueError):

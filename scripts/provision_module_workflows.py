@@ -6,8 +6,8 @@ import re
 
 TEMPLATES = Path(__file__).resolve().parent.parent / "templates/module-workflows"
 PINS = dict(CI_PIN="36e5713e7b2de10575a1bc8d4064c3e01ddba1be",
-            RELEASE_PIN="36e5713e7b2de10575a1bc8d4064c3e01ddba1be",
-            DISPATCH_PIN="36e5713e7b2de10575a1bc8d4064c3e01ddba1be")
+            RELEASE_PIN="4f703dae5f256dcbe6b8482744ef37dceed1c79f",
+            DISPATCH_PIN="4f703dae5f256dcbe6b8482744ef37dceed1c79f")
 NAMES = ("module-ci.yml", "release.yml", "module-dispatch.yml")
 
 def render(mod_id, gradle_version, console_issue, keep_existing_ci=False,
@@ -21,8 +21,8 @@ def render(mod_id, gradle_version, console_issue, keep_existing_ci=False,
     pins = PINS if pins is None else pins
     if set(pins) != set(PINS) or not all(re.fullmatch(r"[0-9a-f]{40}", x) for x in pins.values()):
         raise ValueError("Full immutable workflow pins required")
-    if pins["RELEASE_PIN"] != PINS["RELEASE_PIN"]:
-        raise ValueError("One-click caller requires the reviewed compatible release workflow pin")
+    if any(pins[key] != PINS[key] for key in ("RELEASE_PIN", "DISPATCH_PIN")):
+        raise ValueError("One-click caller requires the reviewed compatible release and dispatch workflow pins")
     if keep_existing_ci:
         if not re.fullmatch(r"[0-9a-f]{40}", existing_ci_pin):
             raise ValueError("Preserving existing CI requires its verified exact immutable workflow pin")
