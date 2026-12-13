@@ -9,9 +9,14 @@ for the template baseline; adapt only the required context to this repository.
 ## Required validation
 
 The local `.github/workflows/standards-gate.yml` emits `standards-required`
-on every PR to main and every main push, including documentation-only changes.
-It verifies the exact prospective checkout and ordered PR parents; on main
-pushes the before SHA must be an ancestor. It runs all discovered Python
+on every PR to main and every main push, including documentation-only changes. It also handles native
+`merge_group: checks_requested` targeting main, once available and separately
+activated. It verifies the exact prospective checkout and ordered PR parents;
+on main pushes the before SHA must be an ancestor. For merge groups it binds
+the event head/ref to the Actions SHA/ref and checkout, requires the event's
+main base to be a distinct ancestor, records the exact Git tree, and evaluates
+the full base-to-group delta (not merely the last PR). The existing dispatch
+binding and all required checks are unchanged. It runs all discovered Python
 regression suites in tests/ and scripts/ (Java 21 for the catalog tests), checks
 embedded inventory parity, compiles Python tooling, and includes the existing
 legacy Library Gradle test/jar command when Library or its workflow changes.
@@ -21,6 +26,17 @@ reports; those reports are not the required context. Candidate tests are
 read-only, checkout credentials not persisted, no deployment secrets or
 privileged cache, third-party Actions pinned to reviewed commit SHAs in this
 new gate. Do not use a path-filtered check or skipped job as required proof.
+
+## Native queue source preparation (#135 / #51 / #48)
+
+The source change alone neither activates nor accepts a native queue. Personal
+ownership is not eligible for native merge queues. Keep existing protected
+manual/legacy integration and revocation safeguards intact; no overlapping
+write routes. Standards transfer remains held until reusable workflow caller
+continuity and owner-bound trust transition are verified. After separately
+approved eligible activation, verify actual reviewed group and main CI before
+retiring the old route. Fixtures and ordinary PR/main CI cannot establish hosted
+merge-group acceptance.
 
 ## Administrative handoff (owner-local gh CLI/Codex)
 
