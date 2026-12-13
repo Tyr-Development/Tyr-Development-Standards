@@ -56,7 +56,8 @@ class DispatchTests(unittest.TestCase):
                 d.validate_event(bad,repo,ISSUE)
         with self.assertRaises(ValueError):
             d.validate_event(dict(EVENT,comment=dict(COMMENT,author_association="MEMBER")),REPO,ISSUE)
-        for bad in (dict(comment,user=dict(OWNER,id=1)),dict(comment,author_association="COLLABORATOR")):
+        for bad in (dict(comment,user=dict(OWNER,id=1)),dict(comment,author_association="NONE"),
+                    dict(comment,author_association="CONTRIBUTOR"),dict(comment,author_association="COLLABORATOR",user=dict(OWNER,id=1))):
             with self.assertRaises(ValueError):
                 d.live_comment(Mock(return_value=bad),repo,ISSUE,CID,NOW)
         with self.assertRaises(ValueError):
@@ -76,6 +77,61 @@ class DispatchTests(unittest.TestCase):
         for bad in (dict(bridge,GITHUB_ACTOR_ID="1"),dict(bridge,GITHUB_REPOSITORY_OWNER_ID="22598785")):
             with self.assertRaises(ValueError):
                 d.verify_bridge_request(bad,read(),NOW)
+
+    def test_org_rest_viewer_association_is_not_event_authority(self):
+        repo = "Tyr-Development/Tyr-Prefab"
+        org = dict(login="Tyr-Development", id=365746652, type="Organization")
+        body = BODY.replace("stage", "check")
+        event_comment = dict(COMMENT, body=body, author_association="MEMBER",
+                             issue_url=f"https://api.github.com/repos/{repo}/issues/9")
+        event = dict(EVENT, repository=dict(full_name=repo, owner=org), comment=event_comment)
+        env = dict(ENV, GITHUB_REPOSITORY=repo, GITHUB_REPOSITORY_OWNER_ID="365746652")
+        rest = dict(event_comment, author_association="COLLABORATOR")
+        with patch("module_release.verify_main_ci", return_value={"run":123}), patch("module_release.require_new_version"), patch("module_release.main_current"), patch.object(d, "no_active"):
+            write = Mock()
+            result = d.execute(event, env, Mock(side_effect=[rest, dict(state="open")]), write, NOW)
+            self.assertEqual(result["status"], "CHECK-PASS")
+            write.assert_not_called()
+            for bad in (
+                dict(rest, id=CID+1),
+                dict(rest, issue_url=COMMENT["issue_url"]),
+                dict(rest, user=dict(OWNER, id=1)),
+                dict(rest, user=dict(OWNER, login="other")),
+                dict(rest, user=dict(OWNER, type="Bot")),
+                dict(rest, author_association="NONE"),
+                dict(rest, author_association="CONTRIBUTOR"),
+                dict(rest, body=BODY),
+                dict(rest, updated_at="2026-12-01T21:59:01Z"),
+                dict(rest, created_at="2026-12-01T21:58:00Z", updated_at="2026-12-01T21:58:00Z"),
+            ):
+                with self.subTest(bad=bad), self.assertRaises(ValueError):
+                    d.execute(event, env, Mock(side_effect=[bad, dict(state="open")]), write, NOW)
+                write.assert_not_called()
+            with self.assertRaises(ValueError):
+                d.execute(dict(event, comment=rest), env, Mock(), write, NOW)
+            write.assert_not_called()
+        # A personal repository still requires OWNER on both surfaces.
+        with self.assertRaisesRegex(ValueError, "REST association mismatch"):
+            d.live_comment(Mock(return_value=dict(COMMENT, author_association="COLLABORATOR")), REPO, ISSUE, CID, NOW)
+        # Downstream staging accepts REST corroboration only with its existing
+        # actor, exact command, atomic receipt and unique run checks.
+        stage = dict(rest, body=BODY)
+        bridge = dict(env, GITHUB_EVENT_NAME="workflow_dispatch", GITHUB_ACTOR="github-actions[bot]",
+                      GITHUB_TRIGGERING_ACTOR="github-actions[bot]", GITHUB_ACTOR_ID="41898282",
+                      BRIDGE_REQUEST="42", SOURCE_SHA=SHA, VERSION="0.1.0-dev", CI_RUN_ID="123", GITHUB_RUN_ID="999")
+        run = dict(display_title=f"Tyr release stage {SHA} 42", id=999, run_attempt=1)
+        def read(comment=stage, receipt=None, runs=None):
+            return Mock(side_effect=[comment, dict(state="open"),
+                                     dict(object=receipt or dict(type="commit", sha=SHA)),
+                                     runs or dict(total_count=1, workflow_runs=[run])])
+        d.verify_bridge_request(bridge, read(), NOW)
+        for api in (read(dict(stage, user=dict(OWNER,id=1))), read(dict(stage, body=body)),
+                    read(receipt=dict(type="commit",sha="c"*40)),
+                    read(runs=dict(total_count=2,workflow_runs=[run,dict(run,id=1000)]))):
+            with self.assertRaises(ValueError):
+                d.verify_bridge_request(bridge, api, NOW)
+        with self.assertRaises(ValueError):
+            d.verify_bridge_request(dict(bridge,GITHUB_ACTOR_ID="1"), read(), NOW)
 
     def test_dispatch_and_read_only(self):
         for mode in ("check","stage"):

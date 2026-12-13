@@ -30,9 +30,15 @@ def human(user):
     return (user.get("login"), user.get("id"), user.get("type")) == (HUMAN_LOGIN, HUMAN_ID, "User")
 
 def authorized_comment(repo, comment):
-    # Association is corroboration, never a substitute for the exact human.
+    # Event authorization is strict. REST association is viewer-dependent.
     allowed = ("OWNER",) if namespace(repo) == HUMAN_LOGIN else ("MEMBER", "OWNER")
     return comment.get("author_association") in allowed and human(comment.get("user", {}))
+
+def corroborated_comment(repo, comment):
+    # A private org membership can appear as COLLABORATOR to a REST reader.
+    # This is readback only, never event authorization or role-only trust.
+    allowed = ("OWNER",) if namespace(repo) == HUMAN_LOGIN else ("MEMBER", "OWNER", "COLLABORATOR")
+    return human(comment.get("user", {})) and comment.get("author_association") in allowed
 
 def authorized_dispatch_actor(env, *, allow_bot=False):
     identities = {(HUMAN_LOGIN, str(HUMAN_ID))}
