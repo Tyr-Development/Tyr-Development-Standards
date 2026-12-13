@@ -109,5 +109,78 @@ interface Secondary { class Member {} }
         with self.assertRaises(ValueError):
             c.validate_state({"schema":1,"repositories":{}})
 
+    def library_env(self, repo):
+        return {"GITHUB_REPOSITORY":repo,"GITHUB_REPOSITORY_ID":str(c.REPO_IDS[c.LIBRARY]),
+                "GITHUB_REPOSITORY_OWNER_ID":"22598785" if repo==c.LIBRARY else "365746652",
+                "GITHUB_REF":"refs/heads/main",
+                "GITHUB_WORKFLOW_REF":repo+"/.github/workflows/class-catalog.yml@refs/heads/main"}
+
+    def repo_row(self, logical, canonical):
+        from tyr_repository_identity import expected_owner
+        login, uid, kind=expected_owner(canonical)
+        return dict(id=c.REPO_IDS[logical],full_name=canonical,default_branch="main",
+                    owner=dict(login=login,id=uid,type=kind))
+
+    def test_library_caller_identity(self):
+        for repo in c.aliases(c.LIBRARY):
+            env=self.library_env(repo)
+            self.assertEqual(c.library_context(env),repo)
+            for key,value in (("GITHUB_REPOSITORY_ID","1"),("GITHUB_REPOSITORY_OWNER_ID","1"),
+                              ("GITHUB_REPOSITORY","Tyr-Development/Other"),
+                              ("GITHUB_REF","refs/heads/catalog"),("GITHUB_WORKFLOW_REF","other")):
+                with self.subTest(repo=repo,key=key),self.assertRaises(ValueError):
+                    c.library_context({**env,key:value})
+
+    def test_numeric_resolution_mixed_owners_and_wrong_redirect(self):
+        for i,logical in enumerate(c.REPOS):
+            canonical=c.aliases(logical)[i%2]
+            row=self.repo_row(logical,canonical)
+            with patch.object(c,"api_one",return_value=row) as read:
+                self.assertEqual(c.resolve_repository(logical),canonical)
+                read.assert_called_once_with(f"repos/{logical}",logical)
+            for wrong in ({**row,"id":1},{**row,"full_name":"Tyr-Development/Other"},
+                          {**row,"owner":{**row["owner"],"id":1}},{**row,"default_branch":"other"}):
+                with patch.object(c,"api_one",return_value=wrong),self.assertRaises(ValueError):
+                    c.resolve_repository(logical)
+
+    def test_historical_manifest_same_id_only(self):
+        logical=c.LIBRARY
+        current=c.aliases(logical)[1]
+        row=self.repo_row(logical,current)
+        with patch.object(c,"api_one",return_value=row):
+            self.assertEqual(c.manifest_repository(current,logical),logical)
+            self.assertEqual(c.manifest_repository(current,current),current)
+            with self.assertRaises(ValueError):
+                c.manifest_repository(current,"heatwaveqc/Other")
+            with self.assertRaises(ValueError):
+                c.manifest_repository(logical,current)
+        for wrong in ({**row,"id":1},{**row,"full_name":logical},
+                      {**row,"owner":{**row["owner"],"id":1}}):
+            with patch.object(c,"api_one",side_effect=[row,wrong]),self.assertRaises(ValueError):
+                c.manifest_repository(current,logical)
+
+    def test_schema_one_cache_and_mixed_names(self):
+        empty=dict(source=None,release=None,source_status="stale or unavailable",release_status="no published version")
+        state=dict(schema=1,repositories={repo:dict(empty) for repo in c.REPOS})
+        self.assertEqual(c.validate_state(state),state)
+        logical=c.LIBRARY
+        row=state["repositories"][logical]
+        row["source"]=dict(sha="a"*40,tree="b"*40,blobs={},types=[])
+        row["repository"]=c.aliases(logical)[1]
+        self.assertIn("https://github.com/Tyr-Development/Tyr-Library/tree/",c.render(c.validate_state(state)))
+        self.assertEqual(set(state["repositories"]),set(c.REPOS))
+        row["repository"]="Tyr-Development/Other"
+        with self.assertRaises(ValueError):
+            c.validate_state(state)
+
+    def test_publish_rejects_invalid_payload_before_any_git(self):
+        for repo in c.aliases(c.LIBRARY):
+            with tempfile.TemporaryDirectory() as tmp, patch.dict(c.os.environ,self.library_env(repo),clear=True), \
+                 patch.object(c,"git") as git, patch.object(c,"resolve_repository") as resolve:
+                with self.assertRaises(ValueError):
+                    c.publish(Path(tmp))
+                git.assert_not_called()
+                resolve.assert_not_called()
+
 if __name__=="__main__":
     unittest.main()

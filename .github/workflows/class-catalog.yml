@@ -14,7 +14,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   generate:
-    if: github.repository == 'heatwaveqc/Tyr-Library' && github.ref == 'refs/heads/main'
+    if: github.repository_id == '1479768009' && ((github.repository == 'heatwaveqc/Tyr-Library' && github.repository_owner_id == '22598785') || (github.repository == 'Tyr-Development/Tyr-Library' && github.repository_owner_id == '365746652')) && github.ref == 'refs/heads/main' && github.workflow_ref == format('{0}/.github/workflows/class-catalog.yml@refs/heads/main', github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 25
     permissions:
@@ -46,7 +46,7 @@ jobs:
           retention-days: 7
   publish:
     needs: generate
-    if: github.repository == 'heatwaveqc/Tyr-Library' && github.ref == 'refs/heads/main'
+    if: github.repository_id == '1479768009' && ((github.repository == 'heatwaveqc/Tyr-Library' && github.repository_owner_id == '22598785') || (github.repository == 'Tyr-Development/Tyr-Library' && github.repository_owner_id == '365746652')) && github.ref == 'refs/heads/main' && github.workflow_ref == format('{0}/.github/workflows/class-catalog.yml@refs/heads/main', github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
