@@ -2,6 +2,9 @@ name: Standards required validation
 on:
   pull_request:
     branches: [main]
+  merge_group:
+    types: [checks_requested]
+    branches: [main]
   push:
     branches: [main]
   workflow_dispatch:
@@ -46,6 +49,10 @@ jobs:
           EVENT: ${{ github.event_name }}
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
           HEAD: ${{ github.event.pull_request.head.sha || inputs.head }}
+          GROUP_BASE: ${{ github.event.merge_group.base_sha }}
+          GROUP_HEAD: ${{ github.event.merge_group.head_sha }}
+          GROUP_BASE_REF: ${{ github.event.merge_group.base_ref }}
+          GROUP_HEAD_REF: ${{ github.event.merge_group.head_ref }}
           DISPATCH_PR: ${{ inputs.pr }}
           DISPATCH_BASE: ${{ inputs.base }}
           DISPATCH_CANDIDATE: ${{ inputs.candidate }}
@@ -81,12 +88,25 @@ jobs:
             test "$(git rev-list --parents -n 1 HEAD)" = "$candidate $BASE $HEAD"
             test "$(git rev-parse 'HEAD^{tree}')" = "$DISPATCH_TREE"
             printf 'dispatch-pr=%s\n' "$DISPATCH_PR"
+          elif [[ "$EVENT" == merge_group ]]; then
+            # The event identifies the cumulative candidate, not a single PR.
+            test "$GROUP_BASE_REF" = refs/heads/main
+            test -n "$GROUP_HEAD_REF"
+            test "$GROUP_HEAD_REF" = "$GITHUB_REF"
+            test "$GROUP_HEAD" = "$GITHUB_SHA"
+            BASE="$GROUP_BASE"
+            HEAD="$GROUP_HEAD"
           fi
           [[ "$BASE" =~ ^[0-9a-f]{40}$ ]]
           test "$(git rev-parse HEAD)" = "$candidate"
           if [[ "$EVENT" == pull_request ]]; then
             [[ "$HEAD" =~ ^[0-9a-f]{40}$ ]]
             test "$(git rev-list --parents -n 1 HEAD)" = "$GITHUB_SHA $BASE $HEAD"
+          elif [[ "$EVENT" == merge_group ]]; then
+            # A group may contain multiple sequential merges; do not assume
+            # that its final commit has the target tip as an immediate parent.
+            test "$BASE" != "$candidate"
+            git merge-base --is-ancestor "$BASE" "$candidate"
           elif [[ "$EVENT" == push ]]; then
             git merge-base --is-ancestor "$BASE" "$GITHUB_SHA"
           elif [[ "$EVENT" != workflow_dispatch ]]; then
