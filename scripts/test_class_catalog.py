@@ -182,5 +182,84 @@ interface Secondary { class Member {} }
                 git.assert_not_called()
                 resolve.assert_not_called()
 
+    def test_generation_keeps_cached_identity_and_receipts(self):
+        empty=dict(source=None,release=None,source_status="no production declarations on main",
+                   release_status="no published version")
+        previous={repo:dict(empty) for repo in c.REPOS}
+        logical=c.LIBRARY
+        moved=c.aliases(logical)[1]
+        unavailable=c.REPOS[1]
+        previous[unavailable]["source"]=dict(sha="a"*40,tree="b"*40,blobs={},types=[])
+        previous[unavailable]["release"]=dict(snapshot=previous[unavailable]["source"],sha="a"*40,
+            key={"tag":"v1.0.0"},receipt={"run":12},compiled=[])
+        def resolve(key):
+            if key==unavailable:
+                raise ValueError("wrong numeric ID")
+            return moved if key==logical else key
+        def reconcile(repo, old, work):
+            return dict(old)
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(c.os.environ,self.library_env(moved),clear=True), \
+             patch.object(c,"resolve_repository",side_effect=resolve), \
+             patch.object(c,"catalog_base",return_value=("a"*40,previous)), \
+             patch.object(c,"reconcile_repo",side_effect=reconcile) as rec:
+            output=Path(tmp)/"out"
+            c.generate(output)
+            state=json.loads((output/"class-index.json").read_text())
+            self.assertEqual(set(state["repositories"]),set(c.REPOS))
+            self.assertEqual(state["repositories"][logical]["repository"],moved)
+            stale=state["repositories"][unavailable]
+            self.assertEqual(stale["release"],previous[unavailable]["release"])
+            self.assertEqual(stale["source"],previous[unavailable]["source"])
+            self.assertEqual(stale["release_status"],"stale or unverified")
+            self.assertEqual(stale["source_status"],"stale or unavailable")
+            self.assertEqual(rec.call_count,len(c.REPOS)-1)
+
+    def test_publisher_targets_only_two_paths_and_never_force_pushes(self):
+        empty=dict(source=None,release=None,source_status="no production declarations on main",
+                   release_status="no published version")
+        state=dict(schema=1,repositories={repo:dict(empty) for repo in c.REPOS})
+        tracked={name:("100644","blob","b"*40) for name in (c.DATA,c.MARKDOWN)}
+        base="a"*40
+        commit="c"*40
+        for repo in c.aliases(c.LIBRARY):
+            for mode in ("changed","unchanged","moved","unexpected-path"):
+                with self.subTest(repo=repo,mode=mode), tempfile.TemporaryDirectory() as tmp:
+                    payload=Path(tmp)
+                    (payload/"base.txt").write_text(base+"\n")
+                    (payload/"class-index.json").write_text(c.encoded(state))
+                    (payload/"CLASS-INDEX.md").write_text(c.render(state))
+                    def fetch(name, sha, work):
+                        self.assertEqual((name,sha),(repo,base))
+                        work.mkdir()
+                    def git(work,*args):
+                        if args[0]=="diff":
+                            return "" if mode=="unchanged" else c.DATA
+                        if args==("rev-parse","HEAD"):
+                            return commit
+                        return ""
+                    refs=[base,base,commit] if mode=="changed" else [commit] if mode=="moved" else [base]
+                    with patch.dict(c.os.environ,self.library_env(repo),clear=True), \
+                         patch.object(c,"resolve_repository",return_value=repo), \
+                         patch.object(c,"ref",side_effect=refs) as ref, \
+                         patch.object(c,"fetch",side_effect=fetch), \
+                         patch.object(c,"entries",return_value={**tracked,"extra":("100644","blob","b"*40)}
+                                      if mode=="unexpected-path" else tracked), \
+                         patch.object(c,"git",side_effect=git) as command:
+                        if mode in ("moved","unexpected-path"):
+                            with self.assertRaises(ValueError):
+                                c.publish(payload)
+                        else:
+                            c.publish(payload)
+                        calls=[call.args[1:] for call in command.call_args_list]
+                        pushes=[args for args in calls if "push" in args]
+                        if mode=="changed":
+                            self.assertEqual(len(pushes),1)
+                            self.assertEqual(pushes[0][-3:],("push","origin","HEAD:refs/heads/catalog"))
+                            self.assertFalse(any("force" in arg for arg in pushes[0]))
+                            self.assertIn(("add","--",c.DATA,c.MARKDOWN),calls)
+                        else:
+                            self.assertFalse(pushes)
+                        self.assertTrue(all(call.args==(repo,c.BRANCH) for call in ref.call_args_list))
+
 if __name__=="__main__":
     unittest.main()
