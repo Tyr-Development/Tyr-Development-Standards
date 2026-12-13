@@ -14,14 +14,25 @@ import zipfile
 
 import module_release as release_tools
 
-OWNER = "heatwaveqc"
-LIBRARY = OWNER + "/Tyr-Library"
+from tyr_repository_identity import HUMAN_LOGIN, ORG_LOGIN, owner_matches, validate_environment
+
+LIBRARY = HUMAN_LOGIN + "/Tyr-Library"
 BRANCH = "catalog"
+# Stable schema-1 keys; numeric identities survive an approved same-name transfer.
 # Standalone products only; excludes packs, neutral template, unrelated projects.
-REPOS = tuple(OWNER + "/" + name for name in (
-    "Tyr-Library", "Tyr-Economy", "Tyr-Progression", "Tyr-Utilities",
-    "Tyr-Prefab", "Traders-Vengeance", "Garden-of-Friendship",
-    "Tyr-Horror", "Dreadlands", "Creatures-of-the-Night"))
+REPO_IDS = {
+    "heatwaveqc/Tyr-Library": 1479768009,
+    "heatwaveqc/Tyr-Economy": 1479774777,
+    "heatwaveqc/Tyr-Progression": 1479767572,
+    "heatwaveqc/Tyr-Utilities": 1479845401,
+    "heatwaveqc/Tyr-Prefab": 1479847322,
+    "heatwaveqc/Traders-Vengeance": 1479768624,
+    "heatwaveqc/Garden-of-Friendship": 1479768981,
+    "heatwaveqc/Tyr-Horror": 1469496835,
+    "heatwaveqc/Dreadlands": 1479768291,
+    "heatwaveqc/Creatures-of-the-Night": 1479769265,
+}
+REPOS = tuple(REPO_IDS)
 ROOT = "src/main/java/"
 DATA = "docs/class-index.json"
 MARKDOWN = "docs/CLASS-INDEX.md"
@@ -45,8 +56,21 @@ def git(cwd, *args, text=True):
     return run(["git", "-c", "core.hooksPath=/dev/null", "-c", "submodule.recurse=false",
                 *args], cwd, text)
 
+def aliases(logical):
+    need(logical in REPO_IDS, "Repository outside catalog scope")
+    return (logical, ORG_LOGIN + "/" + logical.split("/", 1)[1])
+
+def library_context(env):
+    repo = env.get("GITHUB_REPOSITORY")
+    need(repo in aliases(LIBRARY) and env.get("GITHUB_REPOSITORY_ID") == str(REPO_IDS[LIBRARY])
+         and env.get("GITHUB_REF") == "refs/heads/main"
+         and env.get("GITHUB_WORKFLOW_REF") == repo + "/.github/workflows/class-catalog.yml@refs/heads/main",
+         "Catalog restricted to the registered Library main caller")
+    validate_environment(repo, env)
+    return repo
+
 def url(repo):
-    need(repo in REPOS, "Repository outside catalog scope")
+    need(any(repo in aliases(key) for key in REPOS), "Repository outside catalog scope")
     return "https://github.com/" + repo + ".git"
 
 def ref(repo, branch):
@@ -116,7 +140,7 @@ def api_response(full_url, repo):
          "Unexpected API host")
     headers = {"Accept":"application/vnd.github+json","User-Agent":"tyr-class-catalog",
                "X-GitHub-Api-Version":"2022-11-28"}
-    if repo == LIBRARY and os.environ.get("GH_TOKEN"):
+    if repo in aliases(LIBRARY) and os.environ.get("GH_TOKEN"):
         headers["Authorization"] = "Bearer " + os.environ["GH_TOKEN"]
     with urlopen(Request(full_url,headers=headers), timeout=30) as response:
         return json.load(response), response.headers.get("Link","")
@@ -138,6 +162,24 @@ def api_pages(path, repo, object_key=None):
 
 def api_one(path, repo):
     return api_response("https://api.github.com/"+path,repo)[0]
+
+def resolve_repository(logical):
+    """Resolve the stable historical name, proving the registered numeric identity."""
+    allowed = aliases(logical)
+    row = api_one(f"repos/{logical}", logical)
+    canonical = row.get("full_name")
+    need(canonical in allowed and row.get("id") == REPO_IDS[logical]
+         and owner_matches(canonical, row.get("owner", {})) and row.get("default_branch") == "main",
+         "Catalog repository identity mismatch")
+    return canonical
+
+def manifest_repository(repo, recorded):
+    logical = HUMAN_LOGIN + "/" + repo.split("/", 1)[1]
+    need(repo in aliases(logical), "Repository outside catalog scope")
+    # Reuse the existing read-only historical manifest contract; staging remains unchanged.
+    return release_tools.historical_manifest_repository(
+        {"GITHUB_REPOSITORY_ID": str(REPO_IDS[logical])}, repo, recorded,
+        lambda path: api_one(path, repo))
 
 def version_key(tag):
     v = release_tools.valid_version(tag[1:])
@@ -201,7 +243,7 @@ def verify_release(repo, r, work, source=None):
     need(next(a[2] for a in key["assets"] if a[0]==jar_name)<=MAX_JAR,"JAR exceeds pilot limit")
     for name in (jar_name,release_tools.SUMS):
         release_tools.fetch_public(repo,tag,name,payload/name)
-    m=release_tools.validate_payload(payload,repo,mod,tag[1:])
+    m=release_tools.validate_payload(payload,manifest_repository(repo,m["repository"]),mod,tag[1:])
     release_tools.check_assets(r,payload)
     obj=api_one(f"repos/{repo}/git/ref/tags/{quote(tag,safe='')}",repo)["object"]
     for _ in range(5):
@@ -282,6 +324,7 @@ def render(state):
         "| Repository | Main source | Released binary |","|---|---|---|"]
     for repo in REPOS:
         x=state["repositories"][repo]
+        repo=x.get("repository",repo)
         src=x["source"]; rel=x["release"]
         source=(f"{len(src['types'])} types at [{src['sha'][:8]}](https://github.com/{repo}/tree/{src['sha']})" if src else "none")
         released=(f"[{rel['key']['tag']}](https://github.com/{repo}/releases/tag/{rel['key']['tag']}) "
@@ -289,6 +332,7 @@ def render(state):
         lines.append(f"| {repo.split('/')[1]} | {source}; {x['source_status']} | {released}; {x['release_status']} |")
     for repo in REPOS:
         x=state["repositories"][repo]
+        repo=x.get("repository",repo)
         src=x["source"]; rel=x["release"]; released=rel["snapshot"] if rel else None
         a={fq(r):r for r in src["types"]} if src else {}
         b={fq(r):r for r in released["types"]} if released else {}
@@ -315,6 +359,7 @@ def render(state):
 def validate_state(state):
     need(state["schema"]==1 and set(state["repositories"])==set(REPOS),"Invalid catalog schema/scope")
     for repo,x in state["repositories"].items():
+        need(x.get("repository",repo) in aliases(repo),"Invalid canonical repository")
         need(x["source_status"] in ("current","no production declarations on main","stale or unavailable")
              and x["release_status"] in ("verified","no published version","stale or unverified"),"Invalid coverage state")
         for snap in [x["source"], x["release"]["snapshot"] if x["release"] else None]:
@@ -326,11 +371,11 @@ def validate_state(state):
                          "Invalid declaration provenance")
     return state
 
-def catalog_base(work):
-    base=ref(LIBRARY,BRANCH)
+def catalog_base(work, repo):
+    base=ref(repo,BRANCH)
     if base is None:
         return "", {}
-    fetch(LIBRARY,base,work)
+    fetch(repo,base,work)
     tracked=entries(work,base)
     need(set(tracked)=={DATA,MARKDOWN} and all(v[0]=="100644" and v[1]=="blob" for v in tracked.values()),
          "Catalog branch contains unexpected files; do not overwrite")
@@ -338,15 +383,29 @@ def catalog_base(work):
     return base,old["repositories"]
 
 def generate(output):
+    library=library_context(os.environ)
+    need(resolve_repository(LIBRARY)==library,"Library identity moved")
     output.mkdir()
     with tempfile.TemporaryDirectory() as tmp:
         root=Path(tmp)
-        base,old=catalog_base(root/"previous")
+        base,old=catalog_base(root/"previous",library)
         rows={}
-        for i,repo in enumerate(REPOS):
+        for i,logical in enumerate(REPOS):
             work=root/str(i); work.mkdir()
-            rows[repo]=reconcile_repo(repo,old.get(repo,{}),work)
-            print(repo,rows[repo]["source_status"],rows[repo]["release_status"],flush=True)
+            previous=old.get(logical,{})
+            try:
+                repo=library if logical==LIBRARY else resolve_repository(logical)
+            except Exception as exc:
+                print(f"WARNING {logical} identity: {type(exc).__name__}: {exc}",flush=True)
+                rows[logical]={**previous,"source":previous.get("source"),"release":previous.get("release"),
+                               "source_status":"stale or unavailable","release_status":"stale or unverified"}
+                continue
+            row=reconcile_repo(repo,previous,work)
+            # Keep old cache keys and bytes when the namespace is unchanged.
+            if repo!=logical:
+                row["repository"]=repo
+            rows[logical]=row
+            print(repo,row["source_status"],row["release_status"],flush=True)
         state=validate_state(dict(schema=1,repositories=rows))
     (output/"base.txt").write_text(base+"\n")
     (output/"class-index.json").write_text(encoded(state),encoding="utf-8")
@@ -355,8 +414,7 @@ def generate(output):
 
 def publish(payload):
     # Isolated write job accepts data only, not scripts or source.
-    need(os.environ.get("GITHUB_REPOSITORY")==LIBRARY and os.environ.get("GITHUB_REF")=="refs/heads/main",
-         "Catalog publication restricted to Library main workflow")
+    repo=library_context(os.environ)
     need(set(p.name for p in payload.iterdir())=={"base.txt","class-index.json","CLASS-INDEX.md"}
          and all(p.is_file() and not p.is_symlink() for p in payload.iterdir()),"Unexpected payload")
     base= (payload/"base.txt").read_text().strip()
@@ -364,12 +422,13 @@ def publish(payload):
     state=validate_state(json.loads((payload/"class-index.json").read_text()))
     need((payload/"class-index.json").read_text()==encoded(state)
          and (payload/"CLASS-INDEX.md").read_text()==render(state),"Noncanonical generated payload")
+    need(resolve_repository(LIBRARY)==repo,"Library identity moved")
     with tempfile.TemporaryDirectory() as tmp:
         work=Path(tmp)/"publish"
-        current=ref(LIBRARY,BRANCH) or ""
+        current=ref(repo,BRANCH) or ""
         need(current==base,"Catalog moved during generation; next reconcile will recover")
         if base:
-            fetch(LIBRARY,base,work)
+            fetch(repo,base,work)
             tracked=entries(work,base)
             need(set(tracked)=={DATA,MARKDOWN} and all(v[0]=="100644" and v[1]=="blob" for v in tracked.values()),
                  "Unexpected existing catalog branch contents")
@@ -377,7 +436,7 @@ def publish(payload):
         else:
             work.mkdir()
             git(work,"init","-q","-b",BRANCH)
-            git(work,"remote","add","origin",url(LIBRARY))
+            git(work,"remote","add","origin",url(repo))
         (work/"docs").mkdir(exist_ok=True)
         for src,dst in (("class-index.json",DATA),("CLASS-INDEX.md",MARKDOWN)):
             (work/dst).write_bytes((payload/src).read_bytes())
@@ -389,10 +448,10 @@ def publish(payload):
                 "commit","-qm","Refresh generated Tyr class index")
             commit=git(work,"rev-parse","HEAD").strip()
             need(set(entries(work,commit))=={DATA,MARKDOWN},"Unexpected publication paths")
-            need((ref(LIBRARY,BRANCH) or "")==base,"Catalog branch changed")
+            need((ref(repo,BRANCH) or "")==base,"Catalog branch changed")
             git(work,"-c","credential.helper=","-c","credential.helper=!gh auth git-credential",
                 "push","origin","HEAD:refs/heads/"+BRANCH)
-            need(ref(LIBRARY,BRANCH)==commit,"Catalog publication readback failed")
+            need(ref(repo,BRANCH)==commit,"Catalog publication readback failed")
             print("Catalog published",commit)
     if any(x["source_status"]=="stale or unavailable" or x["release_status"]=="stale or unverified"
            for x in state["repositories"].values()):
