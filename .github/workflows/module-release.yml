@@ -44,6 +44,7 @@ env:
   GRADLE_VERSION: ${{ inputs.gradle_version }}
   MOD_ID: ${{ inputs.mod_id }}
   CI_PIN: ${{ inputs.ci_pin }}
+  CI_WORKFLOW_HOST: Tyr-Development/Tyr-Standards-Transition
   VERSION: ${{ inputs.version }}
   SOURCE_SHA: ${{ inputs.source_sha }}
   CI_RUN_ID: ${{ inputs.ci_run_id }}
@@ -69,8 +70,8 @@ jobs:
       - name: Checkout immutable trusted selector only
         uses: actions/checkout@v4
         with:
-          repository: heatwaveqc/Tyr-Development-Standards
-          ref: 6d8828f12ddf8a6c6af05b41732f5b539cacf8da
+          repository: Tyr-Development/Tyr-Standards-Transition
+          ref: b279b3e48fbdcf732ddf6a3f182cf9bc11ffe0e0
           path: release-tools
           persist-credentials: false
       - name: Resolve and validate exact owner request (no build)
@@ -102,8 +103,8 @@ jobs:
       - name: Checkout immutable trusted release tooling
         uses: actions/checkout@v4
         with:
-          repository: heatwaveqc/Tyr-Development-Standards
-          ref: 6d8828f12ddf8a6c6af05b41732f5b539cacf8da
+          repository: Tyr-Development/Tyr-Standards-Transition
+          ref: b279b3e48fbdcf732ddf6a3f182cf9bc11ffe0e0
           path: release-tools
           persist-credentials: false
       - name: Verify request before build
@@ -170,8 +171,8 @@ jobs:
       - name: Checkout immutable trusted tooling only (no product source)
         uses: actions/checkout@v4
         with:
-          repository: heatwaveqc/Tyr-Development-Standards
-          ref: 6d8828f12ddf8a6c6af05b41732f5b539cacf8da
+          repository: Tyr-Development/Tyr-Standards-Transition
+          ref: b279b3e48fbdcf732ddf6a3f182cf9bc11ffe0e0
           path: release-tools
           persist-credentials: false
       - name: Retrieve exact same-run staging payload
@@ -193,8 +194,8 @@ jobs:
       - name: Checkout immutable trusted tooling only
         uses: actions/checkout@v4
         with:
-          repository: heatwaveqc/Tyr-Development-Standards
-          ref: 6d8828f12ddf8a6c6af05b41732f5b539cacf8da
+          repository: Tyr-Development/Tyr-Standards-Transition
+          ref: b279b3e48fbdcf732ddf6a3f182cf9bc11ffe0e0
           path: release-tools
           persist-credentials: false
       - name: Read back immutable release and download public assets
