@@ -191,6 +191,37 @@ class ReleaseTests(unittest.TestCase):
                    dict(total_count=1,jobs=[dict(name="module / verify",conclusion="success",steps=[dict(conclusion="skipped")])])]), self.assertRaises(ValueError):
             m.verify_ci(request())
 
+    def test_ci_gate_binds_exact_trusted_workflow_host_and_pin(self):
+        original = "heatwaveqc/Tyr-Development-Standards"
+        transition = "Tyr-Development/Tyr-Standards-Transition"
+        final = "Tyr-Development/Tyr-Development-Standards"
+        jobs = dict(total_count=1, jobs=[dict(name="module / verify", conclusion="success",
+                                               steps=[dict(conclusion="success")])])
+        artifacts = dict(total_count=1, artifacts=[dict(name="module-ci-evidence-123-1",
+                         expired=False, size_in_bytes=10, id=789)])
+        def verify(expected, actual, *, actual_pin=PIN, actual_sha=PIN):
+            e = dict(request(), CI_WORKFLOW_HOST=expected)
+            run = dict(head_sha=SHA, head_branch="main", event="push",
+                       path=".github/workflows/module-ci.yml", status="completed",
+                       conclusion="success", run_attempt=1, referenced_workflows=[
+                           dict(path=f"{actual}/.github/workflows/standalone-module-ci.yml@{actual_pin}",
+                                sha=actual_sha)])
+            read = unittest.mock.Mock(side_effect=[dict(object=dict(sha=SHA)), run, jobs, artifacts])
+            return m.verify_main_ci(e, read)
+        for host in (original, transition, final):
+            with self.subTest(host=host):
+                self.assertEqual(verify(host, host)["artifact_id"], 789)
+            for other in (original, transition, final, "other/Tyr-Development-Standards"):
+                if host != other:
+                    with self.subTest(expected=host, actual=other), self.assertRaises(ValueError):
+                        verify(host, other)
+        with self.assertRaises(ValueError):
+            verify("other/Tyr-Development-Standards", "other/Tyr-Development-Standards")
+        with self.assertRaises(ValueError):
+            verify(transition, transition, actual_pin="c"*40)
+        with self.assertRaises(ValueError):
+            verify(transition, transition, actual_sha="c"*40)
+
     def test_scope_aware_release_evidence_requires_complete_full_lane(self):
         from unittest.mock import Mock
         run = dict(head_sha=SHA,head_branch="main",event="push",path=".github/workflows/module-ci.yml",
