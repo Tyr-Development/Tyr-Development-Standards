@@ -218,9 +218,9 @@ class ReleaseTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             verify("other/Tyr-Development-Standards", "other/Tyr-Development-Standards")
         with self.assertRaises(ValueError):
-            verify(transition, transition, actual_pin="c"*40)
+            verify(transition, transition, actual_pin="d"*40)
         with self.assertRaises(ValueError):
-            verify(transition, transition, actual_sha="c"*40)
+            verify(transition, transition, actual_sha="d"*40)
 
     def test_scope_aware_release_evidence_requires_complete_full_lane(self):
         from unittest.mock import Mock
