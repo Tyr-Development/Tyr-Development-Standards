@@ -27,7 +27,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: Tyr-Development/Tyr-Standards-Transition
-          ref: aa7a46b82f7760a2d0e2c31b071133ed815263e2
+          ref: b279b3e48fbdcf732ddf6a3f182cf9bc11ffe0e0
           path: tools
           persist-credentials: false
       - name: Validate exact command and dispatch only approved release workflow
