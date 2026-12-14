@@ -128,7 +128,16 @@ def verify_main_ci(e, read):
                 and r.get("triggering_actor",{}).get("id")==actor["id"],
                 "Untrusted exact-main CI dispatch actor")
     pin = e["CI_PIN"]
-    ref = f"heatwaveqc/Tyr-Development-Standards/.github/workflows/standalone-module-ci.yml@{pin}"
+    require(SHA.fullmatch(pin), "Immutable CI pin required")
+    # The trusted reusable wrapper fixes this environment value; it is not a
+    # workflow input or part of the owner command. Preserve the legacy default
+    # for existing callers while permitting an explicit, exact migration host.
+    host = e.get("CI_WORKFLOW_HOST", "heatwaveqc/Tyr-Development-Standards")
+    require(host in ("heatwaveqc/Tyr-Development-Standards",
+                     "Tyr-Development/Tyr-Standards-Transition",
+                     "Tyr-Development/Tyr-Development-Standards"),
+            "Unrecognized trusted CI workflow host")
+    ref = f"{host}/.github/workflows/standalone-module-ci.yml@{pin}"
     require(any(w["path"] == ref and w["sha"] == pin for w in r.get("referenced_workflows", [])), "CI workflow pin mismatch")
     attempt = r["run_attempt"]
     j = read(f"repos/{repo}/actions/runs/{run}/attempts/{attempt}/jobs?per_page=100")
