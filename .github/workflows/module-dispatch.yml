@@ -26,8 +26,8 @@ jobs:
       - name: Checkout immutable trusted dispatch tooling
         uses: actions/checkout@v4
         with:
-          repository: heatwaveqc/Tyr-Development-Standards
-          ref: 6d8828f12ddf8a6c6af05b41732f5b539cacf8da
+          repository: Tyr-Development/Tyr-Standards-Transition
+          ref: aa7a46b82f7760a2d0e2c31b071133ed815263e2
           path: tools
           persist-credentials: false
       - name: Validate exact command and dispatch only approved release workflow
@@ -35,5 +35,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           CONSOLE_ISSUE: ${{ inputs.console_issue }}
           CI_PIN: ${{ inputs.ci_pin }}
+          CI_WORKFLOW_HOST: Tyr-Development/Tyr-Standards-Transition
           RELEASE_ENABLED: ${{ vars.TYR_RELEASE_ENABLED }}
         run: python3 tools/scripts/module_dispatch.py
