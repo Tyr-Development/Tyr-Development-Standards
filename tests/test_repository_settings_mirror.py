@@ -92,7 +92,9 @@ class MirrorTests(unittest.TestCase):
         for invalid in ("heatwaveqc/Tyr-Prefab","Tyr-Development/Other","Other/Tyr-Prefab"):
             with self.assertRaises(ValueError):
                 m.parse(m.render(data,repo),invalid)
-        for evidence in ("https://github.com/heatwaveqc/Tyr-Prefab/issues/9",
+        m.validate_entry(KEY,dict(entry,evidence="https://github.com/Tyr-Development/Tyr-Development-Standards/issues/51"),repo)
+        for evidence in ("https://github.com/Tyr-Development/Tyr-Standards-Transition/issues/51",
+                         "https://github.com/heatwaveqc/Tyr-Prefab/issues/9",
                          "https://github.com/Tyr-Development/Other/issues/9"):
             with self.assertRaises(ValueError):
                 m.validate_entry(KEY,dict(entry,evidence=evidence),repo)
