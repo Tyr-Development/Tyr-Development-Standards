@@ -44,7 +44,7 @@ env:
   GRADLE_VERSION: ${{ inputs.gradle_version }}
   MOD_ID: ${{ inputs.mod_id }}
   CI_PIN: ${{ inputs.ci_pin }}
-  CI_WORKFLOW_HOST: Tyr-Development/Tyr-Standards-Transition
+  CI_WORKFLOW_HOST: Tyr-Development/Tyr-Development-Standards
   VERSION: ${{ inputs.version }}
   SOURCE_SHA: ${{ inputs.source_sha }}
   CI_RUN_ID: ${{ inputs.ci_run_id }}
@@ -70,7 +70,7 @@ jobs:
       - name: Checkout immutable trusted selector only
         uses: actions/checkout@v4
         with:
-          repository: Tyr-Development/Tyr-Standards-Transition
+          repository: Tyr-Development/Tyr-Development-Standards
           ref: b279b3e48fbdcf732ddf6a3f182cf9bc11ffe0e0
           path: release-tools
           persist-credentials: false
@@ -103,7 +103,7 @@ jobs:
       - name: Checkout immutable trusted release tooling
         uses: actions/checkout@v4
         with:
-          repository: Tyr-Development/Tyr-Standards-Transition
+          repository: Tyr-Development/Tyr-Development-Standards
           ref: b279b3e48fbdcf732ddf6a3f182cf9bc11ffe0e0
           path: release-tools
           persist-credentials: false
@@ -171,7 +171,7 @@ jobs:
       - name: Checkout immutable trusted tooling only (no product source)
         uses: actions/checkout@v4
         with:
-          repository: Tyr-Development/Tyr-Standards-Transition
+          repository: Tyr-Development/Tyr-Development-Standards
           ref: b279b3e48fbdcf732ddf6a3f182cf9bc11ffe0e0
           path: release-tools
           persist-credentials: false
@@ -194,7 +194,7 @@ jobs:
       - name: Checkout immutable trusted tooling only
         uses: actions/checkout@v4
         with:
-          repository: Tyr-Development/Tyr-Standards-Transition
+          repository: Tyr-Development/Tyr-Development-Standards
           ref: b279b3e48fbdcf732ddf6a3f182cf9bc11ffe0e0
           path: release-tools
           persist-credentials: false
