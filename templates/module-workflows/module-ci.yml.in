@@ -10,7 +10,7 @@ permissions:
   actions: read
 jobs:
   module:
-    uses: heatwaveqc/Tyr-Development-Standards/.github/workflows/standalone-module-ci.yml@@@CI_PIN@@
+    uses: Tyr-Development/Tyr-Development-Standards/.github/workflows/standalone-module-ci.yml@@@CI_PIN@@
     with:
       gradle_version: '@@GRADLE_VERSION@@'
       mod_id: @@MOD_ID@@
