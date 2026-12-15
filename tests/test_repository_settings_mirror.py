@@ -101,6 +101,7 @@ class MirrorTests(unittest.TestCase):
 
     def test_installed_standards_mirror(self):
         path=Path(__file__).resolve().parents[1]/"docs/repository-settings.md"
-        entry=m.lookup(path.read_text(),REPO,KEY)
+        entry=m.lookup(path.read_text(),"Tyr-Development/Tyr-Development-Standards",KEY)
         self.assertIs(entry["value"],True)
-        self.assertEqual(entry["evidence"],ENTRY["evidence"])
+        self.assertEqual(entry["evidence"],"https://github.com/Tyr-Development/Tyr-Development-Standards/issues/51#issuecomment-7753236357")
+        self.assertIs(m.lookup(path.read_text(),"Tyr-Development/Tyr-Development-Standards","repository.allow_auto_merge")["value"],True)
