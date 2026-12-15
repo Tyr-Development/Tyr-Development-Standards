@@ -53,20 +53,166 @@ Helper: `python scripts/repository_settings_mirror.py --repo heatwaveqc/REPO --f
 
 ### Verified local settings — Tyr-Development-Standards
 
+[Verified transfer receipt](https://github.com/Tyr-Development/Tyr-Development-Standards/issues/51#issuecomment-7753236357): repository 1469500330, organization 365746652. Protect Main 28670522 retains strict `standards-required` (Actions app 15368), mandatory PR, no bypass/force/deletion. Native queue MERGE/ALLGREEN, concurrency 2, groups 1–2, wait 0, timeout 30 minutes. Both legacy controllers disabled, no outstanding grants. First actual native group and target readback is required before routine admission.
+
 <!-- tyr-settings:begin -->
 ```json
 {
   "schema": 1,
-  "repository": "heatwaveqc/Tyr-Development-Standards",
+  "repository": "Tyr-Development/Tyr-Development-Standards",
   "settings": {
     "repository.allow_merge_commit": {
       "kind": "nonsecret",
-      "value": true,
-      "verified_at": "2026-12-03T19:38:30Z",
+      "verified_at": "2026-12-15T23:23:56Z",
       "verified_by": "heatwaveqc",
-      "workstream": "Standards integration",
-      "authorization": "https://github.com/heatwaveqc/Tyr-Development-Standards/issues/51",
-      "evidence": "https://github.com/heatwaveqc/Tyr-Development-Standards/issues/48#issuecomment-7390008108"
+      "workstream": "Standards #135 final transfer",
+      "authorization": "https://github.com/Tyr-Development/Tyr-Development-Standards/issues/51#issuecomment-7751013312",
+      "evidence": "https://github.com/Tyr-Development/Tyr-Development-Standards/issues/51#issuecomment-7753236357",
+      "value": true
+    },
+    "repository.allow_auto_merge": {
+      "kind": "nonsecret",
+      "verified_at": "2026-12-15T23:23:56Z",
+      "verified_by": "heatwaveqc",
+      "workstream": "Standards #135 final transfer",
+      "authorization": "https://github.com/Tyr-Development/Tyr-Development-Standards/issues/51#issuecomment-7751013312",
+      "evidence": "https://github.com/Tyr-Development/Tyr-Development-Standards/issues/51#issuecomment-7753236357",
+      "value": true
+    },
+    "repository.allow_rebase_merge": {
+      "kind": "nonsecret",
+      "verified_at": "2026-12-15T23:23:56Z",
+      "verified_by": "heatwaveqc",
+      "workstream": "Standards #135 final transfer",
+      "authorization": "https://github.com/Tyr-Development/Tyr-Development-Standards/issues/51#issuecomment-7751013312",
+      "evidence": "https://github.com/Tyr-Development/Tyr-Development-Standards/issues/51#issuecomment-7753236357",
+      "value": true
+    },
+    "repository.allow_squash_merge": {
+      "kind": "nonsecret",
+      "verified_at": "2026-12-15T23:23:56Z",
+      "verified_by": "heatwaveqc",
+      "workstream": "Standards #135 final transfer",
+      "authorization": "https://github.com/Tyr-Development/Tyr-Development-Standards/issues/51#issuecomment-7751013312",
+      "evidence": "https://github.com/Tyr-Development/Tyr-Development-Standards/issues/51#issuecomment-7753236357",
+      "value": true
+    },
+    "repository.delete_branch_on_merge": {
+      "kind": "nonsecret",
+      "verified_at": "2026-12-15T23:23:56Z",
+      "verified_by": "heatwaveqc",
+      "workstream": "Standards #135 final transfer",
+      "authorization": "https://github.com/Tyr-Development/Tyr-Development-Standards/issues/51#issuecomment-7751013312",
+      "evidence": "https://github.com/Tyr-Development/Tyr-Development-Standards/issues/51#issuecomment-7753236357",
+      "value": true
+    },
+    "repository.allow_update_branch": {
+      "kind": "nonsecret",
+      "verified_at": "2026-12-15T23:23:56Z",
+      "verified_by": "heatwaveqc",
+      "workstream": "Standards #135 final transfer",
+      "authorization": "https://github.com/Tyr-Development/Tyr-Development-Standards/issues/51#issuecomment-7751013312",
+      "evidence": "https://github.com/Tyr-Development/Tyr-Development-Standards/issues/51#issuecomment-7753236357",
+      "value": false
+    },
+    "actions.setting.enabled": {
+      "kind": "nonsecret",
+      "verified_at": "2026-12-15T23:23:56Z",
+      "verified_by": "heatwaveqc",
+      "workstream": "Standards #135 final transfer",
+      "authorization": "https://github.com/Tyr-Development/Tyr-Development-Standards/issues/51#issuecomment-7751013312",
+      "evidence": "https://github.com/Tyr-Development/Tyr-Development-Standards/issues/51#issuecomment-7753236357",
+      "value": true
+    },
+    "actions.setting.allowed_actions": {
+      "kind": "nonsecret",
+      "verified_at": "2026-12-15T23:23:56Z",
+      "verified_by": "heatwaveqc",
+      "workstream": "Standards #135 final transfer",
+      "authorization": "https://github.com/Tyr-Development/Tyr-Development-Standards/issues/51#issuecomment-7751013312",
+      "evidence": "https://github.com/Tyr-Development/Tyr-Development-Standards/issues/51#issuecomment-7753236357",
+      "value": "selected"
+    },
+    "actions.setting.github_owned_allowed": {
+      "kind": "nonsecret",
+      "verified_at": "2026-12-15T23:23:56Z",
+      "verified_by": "heatwaveqc",
+      "workstream": "Standards #135 final transfer",
+      "authorization": "https://github.com/Tyr-Development/Tyr-Development-Standards/issues/51#issuecomment-7751013312",
+      "evidence": "https://github.com/Tyr-Development/Tyr-Development-Standards/issues/51#issuecomment-7753236357",
+      "value": true
+    },
+    "actions.setting.verified_allowed": {
+      "kind": "nonsecret",
+      "verified_at": "2026-12-15T23:23:56Z",
+      "verified_by": "heatwaveqc",
+      "workstream": "Standards #135 final transfer",
+      "authorization": "https://github.com/Tyr-Development/Tyr-Development-Standards/issues/51#issuecomment-7751013312",
+      "evidence": "https://github.com/Tyr-Development/Tyr-Development-Standards/issues/51#issuecomment-7753236357",
+      "value": false
+    },
+    "actions.setting.sha_pinning_required": {
+      "kind": "nonsecret",
+      "verified_at": "2026-12-15T23:23:56Z",
+      "verified_by": "heatwaveqc",
+      "workstream": "Standards #135 final transfer",
+      "authorization": "https://github.com/Tyr-Development/Tyr-Development-Standards/issues/51#issuecomment-7751013312",
+      "evidence": "https://github.com/Tyr-Development/Tyr-Development-Standards/issues/51#issuecomment-7753236357",
+      "value": false
+    },
+    "actions.setting.patterns_allowed_count": {
+      "kind": "nonsecret",
+      "verified_at": "2026-12-15T23:23:56Z",
+      "verified_by": "heatwaveqc",
+      "workstream": "Standards #135 final transfer",
+      "authorization": "https://github.com/Tyr-Development/Tyr-Development-Standards/issues/51#issuecomment-7751013312",
+      "evidence": "https://github.com/Tyr-Development/Tyr-Development-Standards/issues/51#issuecomment-7753236357",
+      "value": 1
+    },
+    "actions.setting.patterns_allowed_1": {
+      "kind": "nonsecret",
+      "verified_at": "2026-12-15T23:23:56Z",
+      "verified_by": "heatwaveqc",
+      "workstream": "Standards #135 final transfer",
+      "authorization": "https://github.com/Tyr-Development/Tyr-Development-Standards/issues/51#issuecomment-7751013312",
+      "evidence": "https://github.com/Tyr-Development/Tyr-Development-Standards/issues/51#issuecomment-7753236357",
+      "value": "gradle/actions/*"
+    },
+    "actions.setting.default_workflow_permissions": {
+      "kind": "nonsecret",
+      "verified_at": "2026-12-15T23:23:56Z",
+      "verified_by": "heatwaveqc",
+      "workstream": "Standards #135 final transfer",
+      "authorization": "https://github.com/Tyr-Development/Tyr-Development-Standards/issues/51#issuecomment-7751013312",
+      "evidence": "https://github.com/Tyr-Development/Tyr-Development-Standards/issues/51#issuecomment-7753236357",
+      "value": "read"
+    },
+    "actions.setting.can_approve_pull_request_reviews": {
+      "kind": "nonsecret",
+      "verified_at": "2026-12-15T23:23:56Z",
+      "verified_by": "heatwaveqc",
+      "workstream": "Standards #135 final transfer",
+      "authorization": "https://github.com/Tyr-Development/Tyr-Development-Standards/issues/51#issuecomment-7751013312",
+      "evidence": "https://github.com/Tyr-Development/Tyr-Development-Standards/issues/51#issuecomment-7753236357",
+      "value": false
+    },
+    "actions.setting.workflow_440036379_state": {
+      "kind": "nonsecret",
+      "verified_at": "2026-12-15T23:23:56Z",
+      "verified_by": "heatwaveqc",
+      "workstream": "Standards #135 final transfer",
+      "authorization": "https://github.com/Tyr-Development/Tyr-Development-Standards/issues/51#issuecomment-7751013312",
+      "evidence": "https://github.com/Tyr-Development/Tyr-Development-Standards/issues/51#issuecomment-7753236357",
+      "value": "disabled_manually"
+    },
+    "actions.setting.workflow_441014624_state": {
+      "kind": "nonsecret",
+      "verified_at": "2026-12-15T23:23:56Z",
+      "verified_by": "heatwaveqc",
+      "workstream": "Standards #135 final transfer",
+      "authorization": "https://github.com/Tyr-Development/Tyr-Development-Standards/issues/51#issuecomment-7751013312",
+      "evidence": "https://github.com/Tyr-Development/Tyr-Development-Standards/issues/51#issuecomment-7753236357",
+      "value": "disabled_manually"
     }
   }
 }
