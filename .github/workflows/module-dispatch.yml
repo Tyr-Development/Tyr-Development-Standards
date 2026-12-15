@@ -26,7 +26,7 @@ jobs:
       - name: Checkout immutable trusted dispatch tooling
         uses: actions/checkout@v4
         with:
-          repository: Tyr-Development/Tyr-Standards-Transition
+          repository: Tyr-Development/Tyr-Development-Standards
           ref: b279b3e48fbdcf732ddf6a3f182cf9bc11ffe0e0
           path: tools
           persist-credentials: false
@@ -35,6 +35,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           CONSOLE_ISSUE: ${{ inputs.console_issue }}
           CI_PIN: ${{ inputs.ci_pin }}
-          CI_WORKFLOW_HOST: Tyr-Development/Tyr-Standards-Transition
+          CI_WORKFLOW_HOST: Tyr-Development/Tyr-Development-Standards
           RELEASE_ENABLED: ${{ vars.TYR_RELEASE_ENABLED }}
         run: python3 tools/scripts/module_dispatch.py
