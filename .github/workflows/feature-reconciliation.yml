@@ -49,7 +49,7 @@ jobs:
       - name: Checkout shared trusted tooling
         uses: actions/checkout@v4
         with:
-          repository: Tyr-Development/Tyr-Standards-Transition
+          repository: Tyr-Development/Tyr-Development-Standards
           ref: ${{ inputs.tooling_ref }}
           persist-credentials: false
           path: trusted
