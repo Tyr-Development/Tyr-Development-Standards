@@ -72,7 +72,8 @@ def validate_entry(key, entry, repo):
     for field in ("authorization","evidence"):
         link=entry[field]
         match=EVIDENCE.fullmatch(link) if isinstance(link,str) else None
-        require(match is not None and (match.group(1)==repo or match.group(1)=="heatwaveqc/Tyr-Development-Standards"),
+        require(match is not None and (match.group(1) in (repo, "heatwaveqc/Tyr-Development-Standards",
+                                               "Tyr-Development/Tyr-Development-Standards")),
                 "invalid repository-scoped evidence link")
 
 def validate(data,repo):
