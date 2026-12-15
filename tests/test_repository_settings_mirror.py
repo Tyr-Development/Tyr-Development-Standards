@@ -92,13 +92,16 @@ class MirrorTests(unittest.TestCase):
         for invalid in ("heatwaveqc/Tyr-Prefab","Tyr-Development/Other","Other/Tyr-Prefab"):
             with self.assertRaises(ValueError):
                 m.parse(m.render(data,repo),invalid)
-        for evidence in ("https://github.com/heatwaveqc/Tyr-Prefab/issues/9",
+        m.validate_entry(KEY,dict(entry,evidence="https://github.com/Tyr-Development/Tyr-Development-Standards/issues/51"),repo)
+        for evidence in ("https://github.com/Tyr-Development/Tyr-Standards-Transition/issues/51",
+                         "https://github.com/heatwaveqc/Tyr-Prefab/issues/9",
                          "https://github.com/Tyr-Development/Other/issues/9"):
             with self.assertRaises(ValueError):
                 m.validate_entry(KEY,dict(entry,evidence=evidence),repo)
 
     def test_installed_standards_mirror(self):
         path=Path(__file__).resolve().parents[1]/"docs/repository-settings.md"
-        entry=m.lookup(path.read_text(),REPO,KEY)
+        entry=m.lookup(path.read_text(),"Tyr-Development/Tyr-Development-Standards",KEY)
         self.assertIs(entry["value"],True)
-        self.assertEqual(entry["evidence"],ENTRY["evidence"])
+        self.assertEqual(entry["evidence"],"https://github.com/Tyr-Development/Tyr-Development-Standards/issues/51#issuecomment-7753236357")
+        self.assertIs(m.lookup(path.read_text(),"Tyr-Development/Tyr-Development-Standards","repository.allow_auto_merge")["value"],True)

@@ -6,8 +6,8 @@ import re
 
 TEMPLATES = Path(__file__).resolve().parent.parent / "templates/module-workflows"
 PINS = dict(CI_PIN="36e5713e7b2de10575a1bc8d4064c3e01ddba1be",
-            RELEASE_PIN="4f703dae5f256dcbe6b8482744ef37dceed1c79f",
-            DISPATCH_PIN="4f703dae5f256dcbe6b8482744ef37dceed1c79f")
+            RELEASE_PIN="2ce66915368eacdab8ebecce854a71e1188350fd",
+            DISPATCH_PIN="2ce66915368eacdab8ebecce854a71e1188350fd")
 NAMES = ("module-ci.yml", "release.yml", "module-dispatch.yml")
 
 def render(mod_id, gradle_version, console_issue, keep_existing_ci=False,
@@ -68,7 +68,7 @@ def main():
     p.add_argument("--gradle-version", required=True)
     p.add_argument("--console-issue", required=True)
     p.add_argument("--output", required=True)
-    p.add_argument("--keep-existing-ci", action="store_true")
+    p.add_argument("--keep-existing-ci", action="store_true", help="Preserve a verified exact CI caller already using the canonical organization Standards host")
     p.add_argument("--existing-ci-pin", default="")
     p.add_argument("--dependency-id", default="")
     p.add_argument("--dependency-range", default="")

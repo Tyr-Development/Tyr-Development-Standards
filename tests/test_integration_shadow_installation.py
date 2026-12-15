@@ -27,7 +27,8 @@ class ShadowInstallationTests(unittest.TestCase):
         self.assertEqual(cfg["mode"],"native")
         self.assertNotIn("allow_merge_commit",cfg["baseline"])
         self.assertNotIn("merge_setting_receipt",cfg["baseline"])
-        mirror=(ROOT/"docs/repository-settings.md").read_text(encoding="utf-8")
+        # The retired personal controller is only a historical regression fixture.
+        mirror=(ROOT/"docs/history/pre-transfer-repository-settings.md").read_text(encoding="utf-8")
         projected=clean.config_from_mirror(cfg,policy,mirror)
         self.assertIs(projected["baseline"]["merge_setting_receipt"]["value"],True)
         self.assertIn('mirror_path,Path(__file__).resolve()',Path(shadow.__file__).read_text())

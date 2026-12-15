@@ -9,13 +9,15 @@ class ProvisionTests(unittest.TestCase):
         self.assertEqual(len(files),3)
         for name,text in files.items():
             self.assertNotIn("@@",text)
+            self.assertIn("uses: Tyr-Development/Tyr-Development-Standards/.github/workflows/",text)
+            self.assertNotIn("uses: heatwaveqc/Tyr-Development-Standards/",text)
             self.assertNotIn("tmm_friendship_garden",text)
         ci=files[".github/workflows/module-ci.yml"]
         release=files[".github/workflows/release.yml"]
         bridge=files[".github/workflows/module-dispatch.yml"]
         self.assertIn("mod_id: tyr_example",ci)
         self.assertEqual(PINS["CI_PIN"], "36e5713e7b2de10575a1bc8d4064c3e01ddba1be")
-        self.assertEqual(PINS["RELEASE_PIN"], "4f703dae5f256dcbe6b8482744ef37dceed1c79f")
+        self.assertEqual(PINS["RELEASE_PIN"], "2ce66915368eacdab8ebecce854a71e1188350fd")
         self.assertEqual(PINS["DISPATCH_PIN"], PINS["RELEASE_PIN"])
         self.assertIn("actions: read", ci)
         self.assertNotIn("compile_output_cache: true", ci)
