@@ -24,6 +24,11 @@ def owner(user):
 
 def parse(body):
     import module_release as release
+    publish = re.fullmatch(r"/tyr publish-dev ("+SHA+r") ([0-9.]+-dev) ("+NUMBER+r") ("+NUMBER+r") rights-unchanged", body.strip())
+    if publish:
+        sha, version, run, attempt = publish.groups()
+        return dict(mode="publish-dev", source_sha=sha, version=release.valid_version(version),
+                    ci_run_id=run, ci_attempt=int(attempt))
     match = re.fullmatch(r"/tyr (check|stage) ("+SHA+r") ([A-Za-z0-9.-]+) ("+NUMBER+r")", body.strip())
     require(match, "Expected /tyr check|stage <SHA> <version> <CI-run-ID>")
     mode, sha, version, run = match.groups()
@@ -69,16 +74,22 @@ def verify_bridge_request(e, api, now):
     validate_environment(repo, e)
     require(authorized_dispatch_actor(e, allow_bot=True), "Unexpected bridge actor")
     req = live_comment(api, repo, issue, comment, now)
-    require(req == dict(mode="stage", source_sha=e["SOURCE_SHA"], version=e["VERSION"], ci_run_id=e["CI_RUN_ID"]), "Owner request differs from dispatch")
+    mode = e.get("MODE", "stage")
+    attempt = req.pop("ci_attempt", None)
+    require(mode in ("stage", "publish-dev") and req == dict(mode=mode, source_sha=e["SOURCE_SHA"], version=e["VERSION"], ci_run_id=e["CI_RUN_ID"]), "Owner request differs from dispatch")
     ref = receipt_ref(comment)
     obj = api(f"repos/{repo}/git/ref/{ref.removeprefix('refs/')}")["object"]
     require(obj["type"] == "commit" and obj["sha"] == req["source_sha"], "Missing or mismatched atomic receipt")
     # Dispatch cannot be replayed via workflow reruns or a second run for this receipt.
-    title = f"Tyr release stage {req['source_sha']} {comment}"
+    title = f"Tyr release {mode} {req['source_sha']} {comment}"
     runs = api(f"repos/{repo}/actions/workflows/release.yml/runs?event=workflow_dispatch&head_sha={req['source_sha']}&per_page=100")
     require(runs["total_count"] == len(runs["workflow_runs"]), "Incomplete dispatch run inventory")
     matches = [r for r in runs["workflow_runs"] if r["display_title"] == title]
     require(len(matches) == 1 and str(matches[0]["id"]) == e["GITHUB_RUN_ID"] and matches[0]["run_attempt"] == 1, "Ambiguous or replayed dispatch receipt")
+
+    if mode == "publish-dev":
+        import module_release as release
+        release.check_dev_request(e, req, api, attempt)
 
 def no_active(api, repo):
     for status in ACTIVE:
@@ -103,6 +114,9 @@ def execute(event, e, api, write, now):
     inputs = dict(e, SOURCE_SHA=req["source_sha"], VERSION=req["version"], CI_RUN_ID=req["ci_run_id"])
     require(e["GITHUB_SHA"] == req["source_sha"], "Bridge source does not match requested main")
     ci = release.verify_main_ci(inputs, api)
+    if req["mode"] == "publish-dev":
+        release.check_dev_request(inputs, req, api, req["ci_attempt"])
+        require(ci["attempt"] == req["ci_attempt"], "CI attempt changed")
     release.require_new_version(repo, "v"+req["version"])
     no_active(api, repo)
     release.main_current(repo, req["source_sha"])
@@ -111,7 +125,7 @@ def execute(event, e, api, write, now):
     write(f"repos/{repo}/git/refs", dict(ref=receipt_ref(cid),sha=req["source_sha"]))
     release.main_current(repo, req["source_sha"])
     no_active(api, repo)
-    write(f"repos/{repo}/actions/workflows/release.yml/dispatches", dict(ref="main",inputs=dict(mode="stage",source_sha=req["source_sha"],version=req["version"],ci_run_id=req["ci_run_id"],bridge_request=str(cid))))
+    write(f"repos/{repo}/actions/workflows/release.yml/dispatches", dict(ref="main",inputs=dict(mode=req["mode"],source_sha=req["source_sha"],version=req["version"],ci_run_id=req["ci_run_id"],bridge_request=str(cid))))
     return dict(status="DISPATCH-ACCEPTED",request=req,ci=ci,comment_id=cid,dispatched=True)
 
 if __name__ == "__main__":

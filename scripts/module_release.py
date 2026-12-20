@@ -15,7 +15,7 @@ import tomllib
 import xml.etree.ElementTree as ET
 import zipfile
 from tyr_repository_identity import (validate_environment, authorized_dispatch_actor,
-                                     owner_matches, HUMAN_LOGIN, ORG_LOGIN)
+                                     owner_matches, HUMAN_LOGIN, ORG_LOGIN, BOT_ID)
 
 SHA = re.compile(r"[0-9a-f]{40}\Z")
 MOD = re.compile(r"[a-z][a-z0-9_]+\Z")
@@ -53,11 +53,56 @@ def identity(e):
     require(MOD.fullmatch(mod), "Invalid native mod ID")
     return repo, mod
 
+STAGING = ("stage", "publish-dev")
+
+def check_dev_request(e, req, read, attempt):
+    """Only a live, exact owner command can invoke the opted-in development channel."""
+    repo = e["GITHUB_REPOSITORY"]
+    require(e.get("DEV_REPOSITORY_ID") == e.get("GITHUB_REPOSITORY_ID")
+            and re.fullmatch(r"[1-9][0-9]*", e.get("DEV_REPOSITORY_ID", ""))
+            and SHA.fullmatch(e.get("DEV_RIGHTS_BASE", "")), "No reviewed development opt-in")
+    require(req["version"].endswith("-dev") and attempt, "Development release only")
+    current = read(f"repos/{repo}")
+    require(current["full_name"] == repo and current["default_branch"] == "main"
+            and str(current["id"]) == e["DEV_REPOSITORY_ID"] and current["visibility"] == "public"
+            and owner_matches(repo, current["owner"]), "Development destination changed")
+    sha = req["source_sha"]
+    runs = read(f"repos/{repo}/actions/workflows/module-ci.yml/runs?branch=main&head_sha={sha}&per_page=100")
+    require(len(runs["workflow_runs"]) == runs["total_count"], "Incomplete CI inventory")
+    eligible = [r for r in runs["workflow_runs"] if r["event"] in ("push", "workflow_dispatch")]
+    require(eligible, "No exact main CI")
+    latest = max(eligible, key=lambda r: (r["created_at"], r["id"]))
+    require(str(latest["id"]) == req["ci_run_id"] and latest["run_attempt"] == attempt
+            and latest["status"] == "completed" and latest["conclusion"] == "success",
+            "Owner request must name latest successful run and attempt")
+
+def check_rights(e, jar=None):
+    # The release writer also reviews source and artwork deltas before dispatch.
+    repo = e["GITHUB_REPOSITORY"]
+    def notices(ref):
+        tree = api(f"repos/{repo}/git/trees/{ref}")
+        require(not tree["truncated"], "Incomplete rights inventory")
+        return {f["path"]: f["sha"] for f in tree["tree"]
+                if f["path"] in ("LICENSE", "THIRD_PARTY_NOTICES.md", "third_party_licenses")}
+    baseline = notices(e["DEV_RIGHTS_BASE"])
+    require({"LICENSE", "THIRD_PARTY_NOTICES.md"} <= baseline.keys()
+            and notices(e["SOURCE_SHA"]) == baseline, "License or notices changed; review rights first")
+    if jar is not None:
+        with zipfile.ZipFile(jar) as archive:
+            for name in ("LICENSE", "THIRD_PARTY_NOTICES.md"):
+                original = api(f"repos/{repo}/contents/{name}?ref={e['SOURCE_SHA']}")
+                require(original["sha"] == baseline[name] and original["encoding"] == "base64"
+                        and archive.namelist().count(name) == 1
+                        and archive.read(name) == base64.b64decode(original["content"]),
+                        "Packaged notice differs from reviewed source")
+
 def stage_request(e):
     repo, mod = identity(e)
-    require(e["MODE"] == "stage", "Stage mode required")
+    require(e["MODE"] in STAGING, "Stage mode required")
     require(e.get("GITHUB_RUN_ATTEMPT") == "1", "Fresh stage dispatch required")
     require(e["GITHUB_EVENT_NAME"] == "workflow_dispatch" and e["GITHUB_REF"] == "refs/heads/main", "Owner dispatch on main required")
+    if e["MODE"] == "publish-dev":
+        require(e.get("BRIDGE_REQUEST"), "Publication requires the owner console")
     if e.get("BRIDGE_REQUEST"):
         from module_dispatch import verify_bridge_request
         verify_bridge_request(e, api, dt.datetime.now(dt.timezone.utc))
@@ -73,7 +118,7 @@ def stage_request(e):
 def select_stage(e, read=api, list_pages=pages):
     """Resolve once at an owner click; never follow a moving branch or reuse a version."""
     repo, mod = identity(e)
-    require(e["MODE"] == "stage", "Stage mode required")
+    require(e["MODE"] in STAGING, "Stage mode required")
     require(e["GITHUB_EVENT_NAME"] == "workflow_dispatch" and e["GITHUB_REF"] == "refs/heads/main", "Owner dispatch on main required")
     require(e.get("GITHUB_RUN_ATTEMPT") == "1", "Fresh dispatch required; do not rerun a staging request")
     require(e.get("RELEASE_ENABLED") == "true", "Distribution not enabled after rights review")
@@ -105,6 +150,8 @@ def select_stage(e, read=api, list_pages=pages):
         latest = max(rows, key=lambda r: (r["created_at"], r["id"]))
         selected.update(VERSION=version, SOURCE_SHA=sha, CI_RUN_ID=str(latest["id"]))
     stage_request(selected)
+    if e["MODE"] == "publish-dev":
+        check_rights(selected)
     verify_main_ci(selected, read)
     require_new_version(repo, "v"+selected["VERSION"])
     return {key: selected[key] for key in keys}
@@ -188,7 +235,7 @@ def sums_text(root, jar_name):
 
 def prepare(e, dest):
     repo, mod = identity(e)
-    require(e["MODE"] in ("rehearse", "stage"), "Invalid preparation mode")
+    require(e["MODE"] in ("rehearse", *STAGING), "Invalid preparation mode")
     require(git("rev-parse", "HEAD") == e["GITHUB_SHA"], "Checkout mismatch")
     reports = list(Path("build/test-results/test").glob("TEST-*.xml"))
     counts = dict(tests=0, failures=0, errors=0, skipped=0)
@@ -209,7 +256,9 @@ def prepare(e, dest):
         if Path(name).exists():
             with zipfile.ZipFile(jar) as z:
                 require(name in z.namelist(), "Missing bundled notice: " + name)
-    ci = verify_ci(e) if e["MODE"] == "stage" else None
+    ci = verify_ci(e) if e["MODE"] in STAGING else None
+    if e["MODE"] == "publish-dev":
+        check_rights(e, jar)
     dest.mkdir(parents=True, exist_ok=False)
     shutil.copyfile(jar, dest / jar.name)
     manifest = dict(schema=1, repository=repo, mod_id=mod, version=version, tag="v"+version,
@@ -222,7 +271,7 @@ def prepare(e, dest):
                     jar=dict(name=jar.name, sha256=sha256(jar), bytes=jar.stat().st_size))
     (dest / MANIFEST).write_text(json.dumps(manifest, indent=2, sort_keys=True)+"\n", encoding="utf-8")
     (dest / SUMS).write_text(sums_text(dest, jar.name), encoding="utf-8")
-    validate_payload(dest, repo, mod, version, manifest["source_sha"], staged=e["MODE"] == "stage")
+    validate_payload(dest, repo, mod, version, manifest["source_sha"], staged=e["MODE"] in STAGING)
     print(json.dumps(manifest, indent=2))
     return manifest
 
@@ -290,7 +339,7 @@ def verify_created_draft(repo, tag, sha, notes, root, attempts=6, sleep=time.sle
     raise ValueError("Draft readback did not converge; reconcile existing draft read-only, never replay creation")
 
 def stage(e, root):
-    repo, mod = stage_request(e)
+    repo, mod = identity(e)
     ci = verify_ci(e)
     version, sha = e["VERSION"], e["SOURCE_SHA"]
     m = validate_payload(root, repo, mod, version, sha)
@@ -299,14 +348,59 @@ def stage(e, root):
     tag = m["tag"]
     require_new_version(repo, tag)
     main_current(repo, sha)
-    notes = f"Source: {sha}\nCI: https://github.com/{repo}/actions/runs/{ci['run']}\nStaging: https://github.com/{repo}/actions/runs/{m['release_run']}\nJAR SHA-256: {m['jar']['sha256']}\n\nReview release notes and runtime acceptance before owner publication."
+    notes = f"Source: {sha}\nCI: https://github.com/{repo}/actions/runs/{ci['run']}\nStaging: https://github.com/{repo}/actions/runs/{m['release_run']}\nJAR SHA-256: {m['jar']['sha256']}"
+    if e["MODE"] == "publish-dev":
+        check_rights(e, root / m["jar"]["name"])
+        notes += "\n\nDevelopment prerelease. Module checks passed. Gameplay acceptance remains pending."
+    else:
+        notes += "\n\nReview release notes and runtime acceptance before owner publication."
     cmd = ["gh", "release", "create", tag, "--repo", repo, "--draft", "--target", sha,
            "--title", tag, "--notes", notes]
     if "-" in version:
         cmd.append("--prerelease")
     subprocess.run(cmd+[str(root / n) for n in (m["jar"]["name"], MANIFEST, SUMS)], check=True)
     row = verify_created_draft(repo, tag, sha, notes, root)
-    print("Verified draft only:", row["html_url"])
+    if e["MODE"] == "stage":
+        print("Verified draft only:", row["html_url"])
+        return
+    publish_dev(e, root, m, row, notes)
+
+def publish_dev(e, root, m, draft, notes):
+    """One publish write under the existing draft lock. Uncertain results get reads only."""
+    repo, tag, sha = e["GITHUB_REPOSITORY"], m["tag"], m["source_sha"]
+    require(e["MODE"] == "publish-dev" and tag.endswith("-dev"), "Development publication only")
+    rid = draft["id"]
+    require(type(rid) is int and rid > 0, "Missing draft identity")
+    endpoint = f"repos/{repo}/releases/{rid}"
+    require(verify_ci(e) == m["main_ci"], "Staged CI evidence changed")
+    refs = api(f"repos/{repo}/git/matching-refs/tags/{tag}")
+    require(not any(r["ref"] == "refs/tags/"+tag for r in refs), "Version tag appeared")
+    current = verify_created_draft(repo, tag, sha, notes, root, attempts=1)
+    require(current["id"] == rid and current["name"] == tag and current["author"]["id"] == BOT_ID
+            and {a["id"] for a in current["assets"]} == {a["id"] for a in draft["assets"]}, "Verified draft changed")
+    stage_request(e)  # Recheck live owner grant, revocation, receipt and expiry at the write boundary.
+    main_current(repo, sha)
+    try:
+        subprocess.run(["gh", "api", "--method", "PATCH", endpoint, "--silent", "--input", "-"],
+                       input=json.dumps(dict(draft=False, prerelease=True, make_latest="false")),
+                       text=True, check=True, timeout=60)
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+        print("Uncertain publication. Reconciling by release ID without retrying the write.")
+    for delay in (0, 2, 4, 8, 16, 32):
+        time.sleep(delay)
+        try:
+            public = api(endpoint)
+        except subprocess.CalledProcessError:
+            continue
+        require(public["id"] == rid and public["tag_name"] == tag and public["prerelease"] is True
+                and public["name"] == tag and public["body"] == notes, "Release identity changed")
+        if not public["draft"] and public.get("immutable") is True:
+            check_assets(public, root)
+            with open(e["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+                output.write(f"release_id={rid}\nmanifest_sha256={sha256(root / MANIFEST)}\n")
+            print("Immutable prerelease published. Public byte verification pending.", rid)
+            return
+    raise ValueError(f"Unconfirmed publication {rid}. Reconcile read-only. Never rerun the write.")
 
 def fetch_public(repo, tag, name, target):
     url = f"https://github.com/{repo}/releases/download/{tag}/{name}"
@@ -340,6 +434,11 @@ def verify(e, root):
     root.mkdir(parents=True, exist_ok=False)
     for name in (f"{mod}-{version}.jar", MANIFEST, SUMS):
         fetch_public(repo, tag, name, root / name)
+    if e["MODE"] == "publish-dev":
+        require(e.get("RELEASE_ID") and e.get("EXPECTED_MANIFEST"), "Missing same-run publication receipt")
+    if e.get("EXPECTED_MANIFEST"):
+        require(release.get("prerelease") is True and sha256(root / MANIFEST) == e["EXPECTED_MANIFEST"],
+                "Public manifest differs from verified draft")
     recorded = json.loads((root / MANIFEST).read_text())["repository"]
     manifest_repo = historical_manifest_repository(e, repo, recorded, api)
     m = validate_payload(root, manifest_repo, mod, version)
@@ -352,22 +451,27 @@ def verify(e, root):
     require(obj["type"] == "commit" and obj["sha"] == m["source_sha"], "Published tag/source mismatch")
     require(api(f"repos/{repo}/git/commits/{obj['sha']}")["tree"]["sha"] == m["source_tree"], "Published source tree mismatch")
     print("Verified immutable published release:", release["html_url"], m["jar"]["sha256"])
+    if e.get("EXPECTED_MANIFEST") and e.get("GITHUB_STEP_SUMMARY"):
+        with open(e["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as summary:
+            summary.write(f"Verified {repo} {tag} (release {release['id']}) at {m['source_sha']}\n\n"
+                          f"Run {m['release_run']} attempt {m['release_attempt']}, CI {m['main_ci']['run']} "
+                          f"attempt {m['main_ci']['attempt']}\n\nJAR SHA-256 `{m['jar']['sha256']}`\n")
 
 def main():
     e = os.environ
     command = sys.argv[1]
     if command == "select":
-        require(e["MODE"] in ("rehearse", "stage"), "Invalid selection mode")
-        selected = select_stage(e) if e["MODE"] == "stage" else {key: "" for key in ("VERSION", "SOURCE_SHA", "CI_RUN_ID")}
+        require(e["MODE"] in ("rehearse", *STAGING), "Invalid selection mode")
+        selected = select_stage(e) if e["MODE"] in STAGING else {key: "" for key in ("VERSION", "SOURCE_SHA", "CI_RUN_ID")}
         with open(e["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
             for key, value in selected.items():
                 output.write(f"{key.lower()}={value}\n")
         print("Selected exact request:", json.dumps(selected))
     elif command == "preflight":
         identity(e)
-        require(e["MODE"] in ("rehearse", "stage"), "Invalid mode")
+        require(e["MODE"] in ("rehearse", *STAGING), "Invalid mode")
         require(e["GRADLE_VERSION"] in ("8.14.3", "9.2.1"), "Unsupported Gradle pin")
-        if e["MODE"] == "stage":
+        if e["MODE"] in STAGING:
             verify_ci(e)
             require_new_version(e["GITHUB_REPOSITORY"], "v"+e["VERSION"])
     elif command == "prepare":
@@ -376,6 +480,16 @@ def main():
         stage(e, Path(sys.argv[2]))
     elif command == "verify":
         verify(e, Path(sys.argv[2]))
+    elif command == "verify-dev":
+        require(e["MODE"] == "publish-dev", "Development readback required")
+        for delay in (0, 5, 15, 30):
+            time.sleep(delay)
+            try:
+                verify(e, Path(sys.argv[2]) / str(delay))
+                break
+            except subprocess.CalledProcessError:
+                if delay == 30:
+                    raise
     else:
         raise ValueError("Unknown release command")
 

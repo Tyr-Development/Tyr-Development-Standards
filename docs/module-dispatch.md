@@ -11,3 +11,13 @@ Generalizes the existing TMM QA bridge for standalone products. Only the fixed m
 
 ## Organization migration identity contract (#135)
 The repository may be owned by heatwaveqc (User 22598785) or Tyr-Development (Organization 365746652). The owner-authorized human remains heatwaveqc / User 22598785, not the organization or arbitrary members. Personal comments require OWNER on both surfaces. Organization creation events require MEMBER or OWNER from the exact human; live REST readback from that same human may also report COLLABORATOR because association is viewer-dependent (Prefab #9 / Standards #135, 2026-12-13). REST corroboration is not event authorization. Live readback must match the event command and creation timestamp, remain unedited and fresh, and identify the canonical console. Downstream staging retains exact actor, command, atomic receipt and unique run verification. Field-level failures identify only the mismatched field, not raw payloads. The workflow guard and immutable Python validator check repository and actor identities separately; exact live comment, issue, first-attempt freshness, CI, receipt and release rights/enablement remain mandatory. Bot dispatch is accepted only for the existing exact github-actions[bot] identity (41898282) and valid bridge receipt; direct stage remains human-only. Historical immutable release manifests retain original repository names; read-only verification of a pre-transfer manifest requires the old and current API names to resolve to the same current numeric repository ID and exact current org identity, plus all existing tag/tree/asset checks. Staging requires current repository identity. No transfer, release or permission change follows from this tooling adoption.
+
+## Publish a development prerelease
+
+For [opted-in products only](module-releases.md#single-authorization-for-development-prereleases-63), one explicit owner grant replaces the two manual operations for this command alone.
+
+```text
+/tyr publish-dev <40-hex-main-SHA> <X.Y.Z-dev> <main-CI-run-ID> <attempt> rights-unchanged
+```
+
+The writer records the rights review in the release ledger first. The final keyword confirms the reviewed scope remains unchanged. The command binds that source to one unused development version and successful CI attempt. Use the same console, issuer, 30-minute lifetime and one-use receipt as stage. Editing or deleting the grant or closing the console before final authorization revokes it. An ordinary stage request, environment setting, direct dispatch, recurring task or push alone never authorizes publication. Observe the single downstream run through its public verification job.
