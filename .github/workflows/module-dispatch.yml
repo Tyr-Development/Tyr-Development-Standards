@@ -2,6 +2,12 @@ name: Owner-authorized module dispatch
 on:
   workflow_call:
     inputs:
+      dev_repository_id:
+        type: string
+        default: ''
+      dev_rights_base:
+        type: string
+        default: ''
       console_issue:
         required: true
         type: string
@@ -27,7 +33,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: Tyr-Development/Tyr-Development-Standards
-          ref: b279b3e48fbdcf732ddf6a3f182cf9bc11ffe0e0
+          ref: 892dfec1a206f4591fc9a7d128b14e87705f00e9
           path: tools
           persist-credentials: false
       - name: Validate exact command and dispatch only approved release workflow
@@ -36,5 +42,7 @@ jobs:
           CONSOLE_ISSUE: ${{ inputs.console_issue }}
           CI_PIN: ${{ inputs.ci_pin }}
           CI_WORKFLOW_HOST: Tyr-Development/Tyr-Development-Standards
+          DEV_REPOSITORY_ID: ${{ inputs.dev_repository_id }}
+          DEV_RIGHTS_BASE: ${{ inputs.dev_rights_base }}
           RELEASE_ENABLED: ${{ vars.TYR_RELEASE_ENABLED }}
         run: python3 tools/scripts/module_dispatch.py

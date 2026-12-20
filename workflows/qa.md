@@ -51,7 +51,7 @@ Validation scope is independent of authorization and runtime QA level. Perform t
 | Recipes, loot, localization, assets | Resource, data and affected behavioral/packaging checks |
 | Executable Java and test changes | Input-aware incremental compilation and applicable tests |
 | Dependency, build, native interface or verification tooling | Comprehensive compile/test, dependency/ABI and archive checks |
-| Release preparation | Fresh comprehensive no-task-cache build, provenance, rights and existing authorized release gates |
+| Release preparation | Fresh comprehensive no-task-cache build, provenance, rights and existing authorized release gates, including [single-grant development verification](../docs/module-releases.md#single-authorization-for-development-prereleases-63) where adopted |
 
 Centralize classifiers, receipts, orchestration, cache policy, metrics and common tooling here; product-specific parser/generator/semantic test contracts remain owned by the product. Never use path filters to suppress required contexts. For a content-only lane, prove unchanged executable inputs, run the actual parser/generators and necessary regression tests, and distinguish reused compile outputs or evidence from executed checks; validate additions, deletes, renames, modes, malformed content, mixed changes and missing/stale baseline. No release-eligible receipt for a lightweight lane.
 
