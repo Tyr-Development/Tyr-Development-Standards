@@ -2,6 +2,12 @@ name: Versioned Tyr module releases
 on:
   workflow_call:
     inputs:
+      dev_repository_id:
+        type: string
+        default: ''
+      dev_rights_base:
+        type: string
+        default: ''
       mode:
         type: string
         default: rehearse
@@ -48,6 +54,8 @@ env:
   VERSION: ${{ inputs.version }}
   SOURCE_SHA: ${{ inputs.source_sha }}
   CI_RUN_ID: ${{ inputs.ci_run_id }}
+  DEV_REPOSITORY_ID: ${{ inputs.dev_repository_id }}
+  DEV_RIGHTS_BASE: ${{ inputs.dev_rights_base }}
   RELEASE_ENABLED: ${{ vars.TYR_RELEASE_ENABLED }}
   TAG: ${{ inputs.tag }}
   RELEASE_ID: ${{ inputs.release_id }}
@@ -71,7 +79,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: Tyr-Development/Tyr-Development-Standards
-          ref: b279b3e48fbdcf732ddf6a3f182cf9bc11ffe0e0
+          ref: 892dfec1a206f4591fc9a7d128b14e87705f00e9
           path: release-tools
           persist-credentials: false
       - name: Resolve and validate exact owner request (no build)
@@ -104,7 +112,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: Tyr-Development/Tyr-Development-Standards
-          ref: b279b3e48fbdcf732ddf6a3f182cf9bc11ffe0e0
+          ref: 892dfec1a206f4591fc9a7d128b14e87705f00e9
           path: release-tools
           persist-credentials: false
       - name: Verify request before build
@@ -143,7 +151,7 @@ jobs:
           if-no-files-found: error
           retention-days: 30
       - name: Retain explicitly authorized staging payload
-        if: inputs.mode == 'stage'
+        if: inputs.mode == 'stage' || inputs.mode == 'publish-dev'
         uses: actions/upload-artifact@v4
         with:
           name: release-payload-${{ github.run_id }}-${{ github.run_attempt }}
@@ -151,8 +159,11 @@ jobs:
           if-no-files-found: error
           retention-days: 7
   draft:
-    if: inputs.mode == 'stage'
+    if: inputs.mode == 'stage' || inputs.mode == 'publish-dev'
     needs: [select, prepare]
+    outputs:
+      release_id: ${{ steps.write.outputs.release_id }}
+      manifest_sha256: ${{ steps.write.outputs.manifest_sha256 }}
     env:
       VERSION: ${{ needs.select.outputs.version }}
       SOURCE_SHA: ${{ needs.select.outputs.source_sha }}
@@ -172,7 +183,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: Tyr-Development/Tyr-Development-Standards
-          ref: b279b3e48fbdcf732ddf6a3f182cf9bc11ffe0e0
+          ref: 892dfec1a206f4591fc9a7d128b14e87705f00e9
           path: release-tools
           persist-credentials: false
       - name: Retrieve exact same-run staging payload
@@ -180,7 +191,8 @@ jobs:
         with:
           name: release-payload-${{ github.run_id }}-${{ github.run_attempt }}
           path: release-staging
-      - name: Verify approval, CI, payload and stage new draft only
+      - name: Verify draft and publish only for an explicit development grant
+        id: write
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 release-tools/scripts/module_release.py stage release-staging
@@ -195,10 +207,32 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: Tyr-Development/Tyr-Development-Standards
-          ref: b279b3e48fbdcf732ddf6a3f182cf9bc11ffe0e0
+          ref: 892dfec1a206f4591fc9a7d128b14e87705f00e9
           path: release-tools
           persist-credentials: false
       - name: Read back immutable release and download public assets
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 release-tools/scripts/module_release.py verify downloaded-release
+
+  verify-dev:
+    if: inputs.mode == 'publish-dev'
+    needs: [select, draft]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: Tyr-Development/Tyr-Development-Standards
+          ref: 892dfec1a206f4591fc9a7d128b14e87705f00e9
+          path: release-tools
+          persist-credentials: false
+      - name: Verify immutable ID, manifest and freshly downloaded public bytes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: v${{ needs.select.outputs.version }}
+          RELEASE_ID: ${{ needs.draft.outputs.release_id }}
+          EXPECTED_MANIFEST: ${{ needs.draft.outputs.manifest_sha256 }}
+        run: python3 release-tools/scripts/module_release.py verify-dev downloaded-release
