@@ -6,6 +6,12 @@ Prefer the minimum sufficient implementation, established interfaces and native 
 
 Verify intended behavior with evidence and proportionate tests; preserve established contracts unless intentionally changing them. Record material architectural decisions and rationale. Resolve routine engineering decisions independently.
 
+## Proportionate safeguards (owner decision, 2026-12-22)
+
+A safeguard whose total cost exceeds the credible worst-case loss it is intended to prevent is a bad implementation of that safeguard. Redesign it; this does not imply abandoning prevention. Compare the incremental cost of the control (development, recurring agent usage, time, maintenance, delays, and foregone learning or opportunity) against the incremental avoided loss, including recovery, propagation and effects on others. Account for likelihood, detectability, reversibility, uncertainty and aggregate exposure; do not require false numerical precision or discount severe or irreversible consequences merely because they are unlikely.
+
+Use the cheapest sufficient safeguard for the actual context. For bounded, observable, reversible failures, prefer inexpensive automated tests, native guarantees, monitoring, isolation and recovery over repeated preflight rehearsals that cost as much as failure itself. Once the relevant mechanics are demonstrated, graduate to the intended bounded pilot and learn from actual execution; a failed trial may be valuable evidence, provided it is identified and not misrepresented as success. Reassess temporary controls as evidence and exposure change. Required authorization, security, privacy, rights, financial and other consequential protections remain in force; propose a reviewed alternative rather than bypassing them. Do not create a new calculation or approval ritual for routine work; record material tradeoffs in the existing ledger.
+
 ## Design intent discovery (owner decision, 2026-12-09)
 
 When unclear intent could materially change the solution, consult established decisions and reason about the purpose. Confirm the inferred rationale or ask a focused open question before committing to the affected design; inference, silence or approval of a different requirement does not establish confirmation. Challenge literal implementations that defeat the purpose, and propose better alternatives with tradeoffs. Obtain owner agreement before materially changing intent.
