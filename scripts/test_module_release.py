@@ -38,6 +38,20 @@ def request():
                 CI_RUN_ID="123", CI_PIN=PIN, GITHUB_RUN_ID="456", GITHUB_RUN_ATTEMPT="1")
 
 class ReleaseTests(unittest.TestCase):
+    def test_library_prerelease_wrappers_bind_same_immutable_scheme(self):
+        workflows = Path(__file__).resolve().parents[1] / ".github/workflows"
+        pins = set()
+        for name in ("module-dispatch.yml", "module-release.yml"):
+            source = (workflows / name).read_text()
+            self.assertIn("dev_version_scheme:\n        type: string\n        default: suffix-dev", source)
+            self.assertIn("DEV_VERSION_SCHEME: ${{ inputs.dev_version_scheme }}", source)
+            refs = [line.split("ref: ", 1)[1].strip() for line in source.splitlines()
+                    if line.strip().startswith("ref: ") and "${{" not in line]
+            self.assertTrue(refs)
+            self.assertTrue(all(len(ref) == 40 and all(c in "0123456789abcdef" for c in ref) for ref in refs))
+            pins.update(refs)
+        self.assertEqual(len(pins), 1)
+
     def test_shared_dependency_cache_scope_and_build_contract(self):
         workflows=Path(__file__).resolve().parents[1]/".github/workflows"
         for name,read_only in (
