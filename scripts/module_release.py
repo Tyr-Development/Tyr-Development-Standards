@@ -55,13 +55,36 @@ def identity(e):
 
 STAGING = ("stage", "publish-dev")
 
+LIBRARY_REPOSITORY = "Tyr-Development/Tyr-Library"
+LIBRARY_REPOSITORY_ID = "1479768009"
+DEFAULT_DEV_VERSION_SCHEME = "suffix-dev"
+LIBRARY_DEV_VERSION_SCHEME = "library-plain-prerelease"
+
+def dev_release_version(e, version):
+    """A development channel is a trusted caller policy, not a tag heuristic."""
+    valid_version(version)
+    scheme = e.get("DEV_VERSION_SCHEME", DEFAULT_DEV_VERSION_SCHEME)
+    if scheme == DEFAULT_DEV_VERSION_SCHEME:
+        require(version.endswith("-dev"), "Development release only")
+    elif scheme == LIBRARY_DEV_VERSION_SCHEME:
+        require(e.get("GITHUB_REPOSITORY") == LIBRARY_REPOSITORY
+                and e.get("GITHUB_REPOSITORY_OWNER_ID") == "365746652"
+                and e.get("GITHUB_REPOSITORY_ID") == LIBRARY_REPOSITORY_ID
+                and e.get("DEV_REPOSITORY_ID") == LIBRARY_REPOSITORY_ID,
+                "Plain development versions are exclusive to Tyr-Library")
+        require("-" not in version, "Expected Library plain SemVer development prerelease")
+    else:
+        raise ValueError("Unrecognized development version scheme")
+    return version
+
 def check_dev_request(e, req, read, attempt):
     """Only a live, exact owner command can invoke the opted-in development channel."""
     repo = e["GITHUB_REPOSITORY"]
     require(e.get("DEV_REPOSITORY_ID") == e.get("GITHUB_REPOSITORY_ID")
             and re.fullmatch(r"[1-9][0-9]*", e.get("DEV_REPOSITORY_ID", ""))
             and SHA.fullmatch(e.get("DEV_RIGHTS_BASE", "")), "No reviewed development opt-in")
-    require(req["version"].endswith("-dev") and attempt, "Development release only")
+    dev_release_version(e, req["version"])
+    require(attempt, "Exact development CI attempt required")
     current = read(f"repos/{repo}")
     require(current["full_name"] == repo and current["default_branch"] == "main"
             and str(current["id"]) == e["DEV_REPOSITORY_ID"] and current["visibility"] == "public"
@@ -309,9 +332,10 @@ def check_assets(release, root):
         f = files[a["name"]]
         require(a["size"] == f.stat().st_size and a.get("digest") == "sha256:"+sha256(f), "Server asset size/digest mismatch: "+f.name)
 
-def verify_created_draft(repo, tag, sha, notes, root, attempts=6, sleep=time.sleep):
+def verify_created_draft(repo, tag, sha, notes, root, attempts=6, sleep=time.sleep, *, prerelease=None):
     """Retry only readback, never release creation/upload. Fail on conflicting identity."""
     files = {p.name: p for p in root.iterdir()}
+    expected_prerelease = ("-" in tag) if prerelease is None else prerelease
     for attempt in range(attempts):
         rows = existing_release(repo, tag)
         require(len(rows) <= 1, "Ambiguous draft version; do not retry creation")
@@ -319,7 +343,7 @@ def verify_created_draft(repo, tag, sha, notes, root, attempts=6, sleep=time.sle
             row = rows[0]
             require(row["draft"] and row["tag_name"] == tag
                     and row["target_commitish"] == sha and row["body"] == notes
-                    and row["prerelease"] == ("-" in tag),
+                    and row["prerelease"] == expected_prerelease,
                     "Draft identity conflicts with authorized request")
             assets = row["assets"]
             names = [a["name"] for a in assets]
@@ -350,16 +374,18 @@ def stage(e, root):
     main_current(repo, sha)
     notes = f"Source: {sha}\nCI: https://github.com/{repo}/actions/runs/{ci['run']}\nStaging: https://github.com/{repo}/actions/runs/{m['release_run']}\nJAR SHA-256: {m['jar']['sha256']}"
     if e["MODE"] == "publish-dev":
+        dev_release_version(e, version)
         check_rights(e, root / m["jar"]["name"])
         notes += "\n\nDevelopment prerelease. Module checks passed. Gameplay acceptance remains pending."
     else:
         notes += "\n\nReview release notes and runtime acceptance before owner publication."
     cmd = ["gh", "release", "create", tag, "--repo", repo, "--draft", "--target", sha,
            "--title", tag, "--notes", notes]
-    if "-" in version:
+    prerelease = e["MODE"] == "publish-dev" or "-" in version
+    if prerelease:
         cmd.append("--prerelease")
     subprocess.run(cmd+[str(root / n) for n in (m["jar"]["name"], MANIFEST, SUMS)], check=True)
-    row = verify_created_draft(repo, tag, sha, notes, root)
+    row = verify_created_draft(repo, tag, sha, notes, root, prerelease=prerelease)
     if e["MODE"] == "stage":
         print("Verified draft only:", row["html_url"])
         return
@@ -368,14 +394,15 @@ def stage(e, root):
 def publish_dev(e, root, m, draft, notes):
     """One publish write under the existing draft lock. Uncertain results get reads only."""
     repo, tag, sha = e["GITHUB_REPOSITORY"], m["tag"], m["source_sha"]
-    require(e["MODE"] == "publish-dev" and tag.endswith("-dev"), "Development publication only")
+    require(e["MODE"] == "publish-dev" and tag == "v" + e["VERSION"], "Development publication only")
+    dev_release_version(e, e["VERSION"])
     rid = draft["id"]
     require(type(rid) is int and rid > 0, "Missing draft identity")
     endpoint = f"repos/{repo}/releases/{rid}"
     require(verify_ci(e) == m["main_ci"], "Staged CI evidence changed")
     refs = api(f"repos/{repo}/git/matching-refs/tags/{tag}")
     require(not any(r["ref"] == "refs/tags/"+tag for r in refs), "Version tag appeared")
-    current = verify_created_draft(repo, tag, sha, notes, root, attempts=1)
+    current = verify_created_draft(repo, tag, sha, notes, root, attempts=1, prerelease=True)
     require(current["id"] == rid and current["name"] == tag and current["author"]["id"] == BOT_ID
             and {a["id"] for a in current["assets"]} == {a["id"] for a in draft["assets"]}, "Verified draft changed")
     stage_request(e)  # Recheck live owner grant, revocation, receipt and expiry at the write boundary.
@@ -435,6 +462,7 @@ def verify(e, root):
     for name in (f"{mod}-{version}.jar", MANIFEST, SUMS):
         fetch_public(repo, tag, name, root / name)
     if e["MODE"] == "publish-dev":
+        dev_release_version(e, version)
         require(e.get("RELEASE_ID") and e.get("EXPECTED_MANIFEST"), "Missing same-run publication receipt")
     if e.get("EXPECTED_MANIFEST"):
         require(release.get("prerelease") is True and sha256(root / MANIFEST) == e["EXPECTED_MANIFEST"],
