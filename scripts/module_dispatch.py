@@ -22,12 +22,12 @@ def require(ok, message):
 def owner(user):
     return human(user)
 
-def parse(body):
+def parse(body, e=None):
     import module_release as release
-    publish = re.fullmatch(r"/tyr publish-dev ("+SHA+r") ([0-9.]+-dev) ("+NUMBER+r") ("+NUMBER+r") rights-unchanged", body.strip())
+    publish = re.fullmatch(r"/tyr publish-dev ("+SHA+r") ([0-9.]+(?:-dev)?) ("+NUMBER+r") ("+NUMBER+r") rights-unchanged", body.strip())
     if publish:
         sha, version, run, attempt = publish.groups()
-        return dict(mode="publish-dev", source_sha=sha, version=release.valid_version(version),
+        return dict(mode="publish-dev", source_sha=sha, version=release.dev_release_version(e or {}, version),
                     ci_run_id=run, ci_attempt=int(attempt))
     match = re.fullmatch(r"/tyr (check|stage) ("+SHA+r") ([A-Za-z0-9.-]+) ("+NUMBER+r")", body.strip())
     require(match, "Expected /tyr check|stage <SHA> <version> <CI-run-ID>")
@@ -39,7 +39,7 @@ def console(repo, issue):
     namespace(repo)
     require(re.fullmatch(NUMBER, str(issue)), "Invalid console issue")
 
-def live_comment(api, repo, issue, comment_id, now, expected=None, *, event_created_at=None):
+def live_comment(api, repo, issue, comment_id, now, expected=None, *, event_created_at=None, e=None):
     console(repo, issue)
     require(re.fullmatch(NUMBER, str(comment_id)), "Invalid comment ID")
     c = api(f"repos/{repo}/issues/comments/{comment_id}")
@@ -55,13 +55,13 @@ def live_comment(api, repo, issue, comment_id, now, expected=None, *, event_crea
     require(dt.timedelta(0) <= now-timestamp <= dt.timedelta(minutes=30), "Request expired; obtain fresh approval")
     i = api(f"repos/{repo}/issues/{issue}")
     require(i["state"] == "open" and not i.get("pull_request"), "Console not an open ordinary issue")
-    return parse(c["body"])
+    return parse(c["body"], e)
 
-def validate_event(event, repo, issue):
+def validate_event(event, repo, issue, e=None):
     console(repo, issue)
     r, i, c = event["repository"], event["issue"], event["comment"]
     require(event["action"] == "created" and r["full_name"] == repo and owner_matches(repo, r["owner"]) and i["number"] == int(issue) and i["state"] == "open" and not i.get("pull_request") and authorized_comment(repo, c) and owner(event["sender"]) and isinstance(c["id"], int), "Untrusted dispatch event")
-    return parse(c["body"])
+    return parse(c["body"], e)
 
 def receipt_ref(comment_id):
     require(re.fullmatch(NUMBER, str(comment_id)), "Invalid receipt ID")
@@ -73,7 +73,7 @@ def verify_bridge_request(e, api, now):
     require(e["GITHUB_EVENT_NAME"] == "workflow_dispatch" and e["GITHUB_REF"] == "refs/heads/main" and e.get("GITHUB_RUN_ATTEMPT") == "1", "Bridge requires first main dispatch attempt")
     validate_environment(repo, e)
     require(authorized_dispatch_actor(e, allow_bot=True), "Unexpected bridge actor")
-    req = live_comment(api, repo, issue, comment, now)
+    req = live_comment(api, repo, issue, comment, now, e=e)
     mode = e.get("MODE", "stage")
     attempt = req.pop("ci_attempt", None)
     require(mode in ("stage", "publish-dev") and req == dict(mode=mode, source_sha=e["SOURCE_SHA"], version=e["VERSION"], ci_run_id=e["CI_RUN_ID"]), "Owner request differs from dispatch")
@@ -105,11 +105,11 @@ def execute(event, e, api, write, now):
     repo, issue = e["GITHUB_REPOSITORY"], e["CONSOLE_ISSUE"]
     require(e["GITHUB_EVENT_NAME"] == "issue_comment" and e["GITHUB_REF"] == "refs/heads/main" and e["GITHUB_RUN_ATTEMPT"] == "1", "Wrong event or rerun")
     validate_environment(repo, e)
-    req = validate_event(event, repo, issue)
+    req = validate_event(event, repo, issue, e=e)
     cid = event["comment"]["id"]
     event_comment = event["comment"]
     require(isinstance(event_comment.get("created_at"), str) and event_comment["created_at"] == event_comment.get("updated_at"), "Untrusted event comment timestamp")
-    require(live_comment(api, repo, issue, cid, now, event_comment["body"], event_created_at=event_comment["created_at"]) == req, "Live request mismatch")
+    require(live_comment(api, repo, issue, cid, now, event_comment["body"], event_created_at=event_comment["created_at"], e=e) == req, "Live request mismatch")
     require(e.get("RELEASE_ENABLED") == "true", "Release enablement not configured")
     inputs = dict(e, SOURCE_SHA=req["source_sha"], VERSION=req["version"], CI_RUN_ID=req["ci_run_id"])
     require(e["GITHUB_SHA"] == req["source_sha"], "Bridge source does not match requested main")
@@ -117,11 +117,17 @@ def execute(event, e, api, write, now):
     if req["mode"] == "publish-dev":
         release.check_dev_request(inputs, req, api, req["ci_attempt"])
         require(ci["attempt"] == req["ci_attempt"], "CI attempt changed")
+    elif req["mode"] == "check" and e.get("DEV_VERSION_SCHEME", release.DEFAULT_DEV_VERSION_SCHEME) != release.DEFAULT_DEV_VERSION_SCHEME:
+        # The typed lane may be checked without a grant, receipt or write.
+        release.check_dev_request(inputs, req, api, ci["attempt"])
     release.require_new_version(repo, "v"+req["version"])
     no_active(api, repo)
     release.main_current(repo, req["source_sha"])
     if req["mode"] == "check":
-        return dict(status="CHECK-PASS", request=req, ci=ci, dispatched=False)
+        result = dict(status="CHECK-PASS", request=req, ci=ci, dispatched=False)
+        if e.get("DEV_VERSION_SCHEME", release.DEFAULT_DEV_VERSION_SCHEME) != release.DEFAULT_DEV_VERSION_SCHEME:
+            result["dev_version_scheme"] = e["DEV_VERSION_SCHEME"]
+        return result
     write(f"repos/{repo}/git/refs", dict(ref=receipt_ref(cid),sha=req["source_sha"]))
     release.main_current(repo, req["source_sha"])
     no_active(api, repo)

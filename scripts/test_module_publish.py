@@ -50,7 +50,7 @@ class Publication(unittest.TestCase):
         self.notices_changed = False
 
     def read(self, path):
-        prefix = "repos/"+REPO
+        prefix = "repos/"+self.env["GITHUB_REPOSITORY"]
         self.assertTrue(path.startswith(prefix))
         key = path[len(prefix):]
         if not key:
@@ -85,11 +85,13 @@ class Publication(unittest.TestCase):
         self.writes.append(cmd)
         if cmd[:3] == ["gh","release","create"]:
             self.assertIn("--draft", cmd)
+            if self.env["MODE"] == "publish-dev":
+                self.assertIn("--prerelease", cmd)
             self.draft = dict(id=58, name=cmd[3], tag_name=cmd[3], body=cmd[cmd.index("--notes")+1],
                               author=dict(id=41898282), target_commitish=SHA, prerelease=True,
                               assets=self.assets, draft=True, html_url="draft")
         else:
-            self.assertEqual(cmd[0:5], ["gh","api","--method","PATCH",f"repos/{REPO}/releases/58"])
+            self.assertEqual(cmd[0:5], ["gh","api","--method","PATCH",f"repos/{self.env['GITHUB_REPOSITORY']}/releases/58"])
             self.assertEqual(json.loads(kwargs["input"]), dict(draft=False, prerelease=True, make_latest="false"))
             self.public = dict(self.draft, immutable=True, draft=False, html_url="public")
 
@@ -200,4 +202,126 @@ class Publication(unittest.TestCase):
             asset.update(size=file.stat().st_size, digest="sha256:"+m.sha256(file))
         self.stage()
         self.assertEqual(len(self.writes),1)
+        self.assertIsNone(self.public)
+
+    def library_context(self):
+        repo, version, mod = m.LIBRARY_REPOSITORY, "0.4.1", "tyr_library"
+        org = dict(login="Tyr-Development", id=365746652, type="Organization")
+        self.env.update(GITHUB_REPOSITORY=repo, GITHUB_REPOSITORY_OWNER_ID="365746652",
+                        GITHUB_REPOSITORY_ID=m.LIBRARY_REPOSITORY_ID,
+                        DEV_REPOSITORY_ID=m.LIBRARY_REPOSITORY_ID,
+                        DEV_VERSION_SCHEME=m.LIBRARY_DEV_VERSION_SCHEME, MOD_ID=mod, VERSION=version)
+        self.repo.update(id=int(m.LIBRARY_REPOSITORY_ID), full_name=repo, owner=org)
+        self.body = f"/tyr publish-dev {SHA} {version} 123 1 rights-unchanged"
+        self.comment.update(body=self.body, author_association="MEMBER",
+                            issue_url=f"https://api.github.com/repos/{repo}/issues/{ISSUE}")
+        self.jar.unlink()
+        self.jar = self.root/f"{mod}-{version}.jar"
+        with zipfile.ZipFile(self.jar, "w") as archive:
+            archive.writestr("META-INF/neoforge.mods.toml",
+                             fixtures.META.replace(fixtures.MOD, mod).replace(fixtures.VERSION, version))
+            for name in self.notices:
+                archive.writestr(name, name)
+        native = m.metadata(self.jar, mod, version)
+        self.manifest.update(repository=repo, mod_id=mod, version=version, tag="v"+version,
+                             native_dependencies=native["dependencies"][mod])
+        self.manifest["jar"].update(name=self.jar.name, bytes=self.jar.stat().st_size, sha256=m.sha256(self.jar))
+        (self.root/m.MANIFEST).write_text(json.dumps(self.manifest))
+        (self.root/m.SUMS).write_text(m.sums_text(self.root, self.jar.name))
+        self.assets = [dict(id=i, name=p.name, size=p.stat().st_size, state="uploaded",
+                            digest="sha256:"+m.sha256(p)) for i,p in enumerate(self.root.iterdir(), 1)]
+        return dict(EVENT, repository=dict(full_name=repo, owner=org), comment=self.comment)
+
+    def test_library_typed_dispatch_and_read_only(self):
+        event = self.library_context()
+        env = dict(self.env, GITHUB_EVENT_NAME="issue_comment")
+        write = Mock()
+        with patch.object(m, "verify_main_ci", return_value=self.evidence), patch.object(m, "require_new_version"), \
+                patch.object(m, "main_current"), patch.object(d, "no_active"):
+            result = d.execute(event, env, self.read, write, NOW)
+            self.assertEqual(result["status"], "DISPATCH-ACCEPTED")
+            self.assertEqual(write.call_count, 2)
+            self.assertEqual(write.call_args.args[1]["inputs"]["version"], "0.4.1")
+            write.reset_mock()
+            self.comment["body"] = f"/tyr check {SHA} 0.4.1 123"
+            result = d.execute(event, env, self.read, write, NOW)
+            self.assertEqual(result["status"], "CHECK-PASS")
+            self.assertEqual(result["dev_version_scheme"], m.LIBRARY_DEV_VERSION_SCHEME)
+            self.assertFalse(result["dispatched"])
+            write.assert_not_called()
+            # A prospective check cannot be replayed as a publication grant.
+            with self.assertRaises(ValueError):
+                d.verify_bridge_request(self.env, self.read, NOW)
+
+    def test_library_plain_version_has_no_other_repository_lane(self):
+        event = self.library_context()
+        self.assertEqual(d.parse(self.body, self.env)["version"], "0.4.1")
+        for changes in [dict(DEV_VERSION_SCHEME="suffix-dev"),
+                        dict(DEV_VERSION_SCHEME="unknown"),
+                        dict(GITHUB_REPOSITORY="Tyr-Development/Other"),
+                        dict(GITHUB_REPOSITORY="heatwaveqc/Tyr-Library"),
+                        dict(GITHUB_REPOSITORY_OWNER_ID="22598785"),
+                        dict(GITHUB_REPOSITORY_ID="123"),
+                        dict(DEV_REPOSITORY_ID="123"),
+                        dict(GITHUB_REPOSITORY_ID="123", DEV_REPOSITORY_ID="123")]:
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                d.parse(self.body, dict(self.env, **changes))
+        for version in ("0.4.1-dev", "0.4.1-rc", "00.4.1", "0.4", "0.4.1+foo"):
+            with self.subTest(version=version), self.assertRaises(ValueError):
+                d.parse(self.body.replace("0.4.1", version), self.env)
+        for changes in (dict(id=999), dict(full_name="Tyr-Development/Other"),
+                        dict(visibility="private"), dict(owner=OWNER)):
+            with patch.dict(self.repo, changes), self.assertRaises(ValueError):
+                d.verify_bridge_request(self.env, self.read, NOW)
+        for change in ("publish", "stage"):
+            with self.assertRaises(ValueError):
+                d.parse(self.body.replace("publish-dev", change), self.env)
+        with self.assertRaises(ValueError):
+            m.stage_request(dict(self.env, BRIDGE_REQUEST=""))
+        # Plain version still fails in the legacy parser with no explicit opt-in.
+        with self.assertRaises(ValueError):
+            d.parse(self.body)
+
+    def test_library_mocked_publish_is_prerelease_never_stable(self):
+        self.library_context()
+        self.stage()
+        self.assertEqual(len(self.writes), 2)
+        self.assertTrue(self.public["prerelease"])
+        self.assertEqual(self.public["tag_name"], "v0.4.1")
+        self.assertIn("--prerelease", self.writes[0])
+        outputs = dict(line.split("=") for line in Path(self.env["GITHUB_OUTPUT"]).read_text().splitlines())
+        env = dict(self.env, RELEASE_ID=outputs["release_id"], EXPECTED_MANIFEST=outputs["manifest_sha256"],
+                   TAG=self.public["tag_name"])
+        def download(repo, tag, name, target):
+            shutil.copyfile(self.root/name, target)
+        with patch.object(m, "api", side_effect=self.read), patch.object(m, "fetch_public", side_effect=download):
+            m.verify(env, self.base/"library-download")
+            with patch.dict(self.public, prerelease=False), self.assertRaises(ValueError):
+                m.verify(env, self.base/"stable-mismatch")
+
+    def test_library_stable_draft_never_publishes(self):
+        self.library_context()
+        def corrupt(*args, **kwargs):
+            self.write(*args, **kwargs)
+            self.draft["prerelease"] = False
+        with self.assertRaisesRegex(ValueError, "Draft identity conflicts"):
+            self.stage(corrupt)
+        self.assertEqual(len(self.writes), 1)
+        self.assertIsNone(self.public)
+
+    def test_library_manual_plain_stage_is_unchanged(self):
+        self.library_context()
+        self.env.update(MODE="stage", BRIDGE_REQUEST="")
+        self.manifest["bridge_request"] = ""
+        (self.root/m.MANIFEST).write_text(json.dumps(self.manifest))
+        (self.root/m.SUMS).write_text(m.sums_text(self.root, self.jar.name))
+        for asset in self.assets:
+            file = self.root / asset["name"]
+            asset.update(size=file.stat().st_size, digest="sha256:"+m.sha256(file))
+        def plain_draft(*args, **kwargs):
+            self.write(*args, **kwargs)
+            self.draft["prerelease"] = False
+        self.stage(plain_draft)
+        self.assertNotIn("--prerelease", self.writes[0])
+        self.assertEqual(len(self.writes), 1)
         self.assertIsNone(self.public)
